@@ -103,3 +103,56 @@ it("returns a client-readable error instead of truncating an oversized backup", 
   });
   await expect(owner.query(api.backups.download, {})).rejects.toThrow("6,000 records or 4 MB");
 });
+it("restores unchanged Smart Trading and audit history linked to a deleted credit", async () => {
+  const { t, owner, ids } = await fixture();
+  const history = await t.run(async ctx => {
+    const request = await ctx.db.insert("smart_trading_requests", { driverId: ids.driver, transactionId: ids.tx, previousCreditId: ids.tx, branchId: ids.branch, tradingCode: "S1", vehicleType: "Taxi", requestedAmountGhs: 200, createdBy: ids.owner, createdAt: "2099-01-01", deliveryStatus: "delivered", deliveredAt: "2099-01-01", nextAttemptAt: 0, attempts: 1 });
+    const adjustment = await ctx.db.insert("transaction_adjustments", { transactionId: ids.tx, driverId: ids.driver, component: "principal", deltaGhs: -10, previousAdjustmentTotalGhs: 0, newAdjustmentTotalGhs: -10, reason: "Historical correction", actorId: ids.owner, createdAt: "2099-01-01" });
+    // Reproduce admin credit deletion: history remains after credit/payments go.
+    await ctx.db.delete(ids.payment);
+    await ctx.db.delete(ids.tx);
+    return { request, adjustment };
+  });
+  const backupJson = JSON.stringify(await owner.query(api.backups.download, {}));
+  const before = await t.run(async ctx => [await ctx.db.get(history.request), await ctx.db.get(history.adjustment)]);
+  const result = await owner.mutation(api.backups.restore, { backupJson });
+  expect(result.retainedHistoricalLinks).toBe(3);
+  expect(await t.run(async ctx => [await ctx.db.get(history.request), await ctx.db.get(history.adjustment)])).toEqual(before);
+  expect(await t.run(ctx => ctx.db.query("transactions").collect())).toHaveLength(0);
+  expect(await t.run(ctx => ctx.db.query("payments").collect())).toHaveLength(0);
+  await owner.mutation(api.backups.restore, { backupJson });
+  expect(await t.run(ctx => ctx.db.query("smart_trading_requests").collect())).toHaveLength(1);
+});
+it("rejects a missing payment transaction and leaves all data unchanged", async () => {
+  const { t, owner, ids } = await fixture();
+  const backup = await owner.query(api.backups.download, {});
+  backup.data.transactions = [];
+  backup.manifest.records--;
+  const before = await t.run(ctx => ctx.db.get(ids.payment));
+  await expect(owner.mutation(api.backups.restore, { backupJson: JSON.stringify(backup) })).rejects.toThrow("payments.transactionId");
+  expect(await t.run(ctx => ctx.db.get(ids.payment))).toEqual(before);
+  expect(await t.run(ctx => ctx.db.get(ids.tx))).not.toBeNull();
+});
+it("does not allow edited or invented history to introduce a missing transaction link", async () => {
+  const { t, owner, ids } = await fixture();
+  await t.run(async ctx => {
+    await ctx.db.insert("smart_trading_requests", { driverId: ids.driver, transactionId: ids.tx, branchId: ids.branch, tradingCode: "S1", vehicleType: "Taxi", requestedAmountGhs: 200, createdBy: ids.owner, createdAt: "2099-01-01", deliveryStatus: "delivered", nextAttemptAt: 0, attempts: 1 });
+    await ctx.db.delete(ids.payment); await ctx.db.delete(ids.tx);
+  });
+  const backup = await owner.query(api.backups.download, {});
+  (backup.data.smart_trading_requests[0] as Record<string, unknown>).requestedAmountGhs = 999;
+  await expect(owner.mutation(api.backups.restore, { backupJson: JSON.stringify(backup) })).rejects.toThrow("smart_trading_requests.transactionId");
+  expect(await t.run(ctx => ctx.db.query("smart_trading_requests").first())).toMatchObject({ requestedAmountGhs: 200 });
+});
+it("preserves message history after credit reset without creating a transaction", async () => {
+  const { t, owner, ids } = await fixture();
+  const log = await t.run(async ctx => {
+    const id = await ctx.db.insert("message_logs", { transactionId: ids.tx, driverId: ids.driver, phone: "000", channel: "sms", messageType: "balance_due", body: "Historical message", success: true, sentAt: "2099-01-01" });
+    await ctx.db.delete(ids.payment); await ctx.db.delete(ids.tx);
+    return id;
+  });
+  const backup = await owner.query(api.backups.download, {});
+  await owner.mutation(api.backups.restore, { backupJson: JSON.stringify(backup) });
+  expect(await t.run(ctx => ctx.db.get(log))).toMatchObject({ transactionId: ids.tx, body: "Historical message" });
+  expect(await t.run(ctx => ctx.db.get(ids.tx))).toBeNull();
+});
