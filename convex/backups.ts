@@ -84,17 +84,30 @@ export const restore = mutation({
     if (users.length > 500) fail("Too many staff accounts for in-app restore. Contact support.");
     const userIds = new Set(users.map(user => user._id as string));
     const storageIds = new Set<string>();
+    const creditBySource = new Map<string, Record<string, unknown>>();
+    for (const record of existing.get("transactions") ?? []) {
+      const live = liveRows.get(record._id)!;
+      if (typeof live.tradingSourceCreditId === "string") {
+        if (creditBySource.has(live.tradingSourceCreditId)) fail("Duplicate recovered trading credit. Contact support before restoring.");
+        creditBySource.set(live.tradingSourceCreditId, live);
+      }
+    }
     const retainedLinks = new Set<string>();
     const linkKey = (id: string, field: string) => `${id}:${field}`;
     // Delete-credit operations retain audit and integration history. A snapshot
     // may faithfully contain those old IDs. Preserve them only for unchanged
     // live history when the referenced record is also absent from the live DB.
     const matchesLiveHistory = (table: Table, row: Record<string, unknown>) => {
-      const live = liveRows.get(row._id as string);
+      const live = liveRows.get(row._id as string) ?? (table === "transactions" ? creditBySource.get(row._id as string) : undefined);
       if (!live) return false;
       const ignored = new Set<string>(table === "smart_trading_requests" ? tradingDeliveryFields : []);
+      if (table === "transactions" && live._id !== row._id) {
+        ignored.add("_id"); ignored.add("_creationTime"); ignored.add("tradingSourceCreditId");
+      }
+      const normalized = (key: string, value: unknown) => references[key] === "transactions" && typeof value === "string"
+        ? liveRows.get(value)?.tradingSourceCreditId ?? value : value;
       return [...new Set([...Object.keys(row), ...Object.keys(live)])]
-        .every(key => ignored.has(key) || JSON.stringify(row[key]) === JSON.stringify(live[key]));
+        .every(key => ignored.has(key) || JSON.stringify(normalized(key, row[key])) === JSON.stringify(normalized(key, live[key])));
     };
     // Validate all references before writing; unresolved users are not reassigned.
     for (const table of tables) for (const row of data[table]) {
@@ -162,14 +175,57 @@ export const restore = mutation({
         checkedTradingTargets.add(value);
       }
     }
+    // A deleted unpaid credit can be recovered under a new local ID only when
+    // its original request still anchors the same driver, amount and trading code.
+    const recoveredCreditSources = new Map<string, string>();
+    for (const request of data.smart_trading_requests) {
+      const creditId = request.transactionId;
+      const credit = creditId ? snapshotRows.get(creditId) : undefined;
+      if (!credit || liveRows.has(creditId)) continue;
+      const liveRequest = liveRows.get(request._id);
+      const sourceId = typeof credit.tradingSourceCreditId === "string" ? credit.tradingSourceCreditId : creditId;
+      const recovered = creditBySource.get(sourceId);
+      const sameLink = liveRequest?.transactionId === creditId || (recovered && liveRequest?.transactionId === recovered._id);
+      if (recovered && (!matchesLiveHistory("transactions", credit)
+        || (livePaymentsByCredit.get(recovered._id as string)?.length ?? 0) !== 0)) {
+        fail("The recovered trading credit has changed since this backup. Download a fresh backup before restoring. No data has been changed.");
+      }
+      if (!liveRequest || !sameLink || liveRequest.driverId !== credit.driverId
+        || liveRequest.tradingCode !== request.tradingCode || liveRequest.requestedAmountGhs !== credit.fuelAmountGhs
+        || liveRequest.branchId !== request.branchId || liveRequest.deliveryStatus !== "delivered"
+        || credit.status === "paid" || (credit.amountPaidGhs ?? 0) !== 0
+        || (snapshotPaymentsByCredit.get(creditId)?.length ?? 0) !== 0) {
+        fail("This deleted trading credit cannot be recovered automatically. Its original request, amount or payment history needs review. No data has been changed.");
+      }
+      if (liveRequest.lastActivityHash) {
+        let sent;
+        try { sent = JSON.parse(liveRequest.lastActivityHash as string); } catch { fail("Trading history needs review before recovering this credit."); }
+        if (sent.creditId !== sourceId || sent.principalPaidGhs !== 0 || sent.penaltyPaidGhs !== 0 || sent.journey?.settled) {
+          fail("This trading credit has newer payment history. Contact support before recovering it. No data has been changed.");
+        }
+      }
+      recoveredCreditSources.set(creditId, sourceId);
+    }
+    // A backup must not alter an already assigned external trading identity.
+    for (const credit of data.transactions) {
+      const live = liveRows.get(credit._id) ?? creditBySource.get(credit._id);
+      if (live && credit.tradingSourceCreditId && credit.tradingSourceCreditId !== (live.tradingSourceCreditId ?? live._id)) fail("Trading credit identity does not match this backup.");
+    }
     // Keep surviving IDs so external trading references remain stable. Missing
     // documents receive new IDs and every internal relationship is remapped.
     const remap = new Map<string, string>();
     for (const table of tables) for (const row of data[table]) {
       const oldId = row._id as Id<Table>;
       if (liveRows.has(oldId)) remap.set(oldId, oldId);
+      else if (table === "transactions" && recoveredCreditSources.has(oldId) && creditBySource.has(recoveredCreditSources.get(oldId)!)) {
+        remap.set(oldId, creditBySource.get(recoveredCreditSources.get(oldId)!)!._id as string);
+      }
       else {
         const { _id, _creationTime, ...fields } = row;
+        if (table === "transactions") {
+          if (recoveredCreditSources.has(oldId)) fields.tradingSourceCreditId = recoveredCreditSources.get(oldId);
+          else if (fields.tradingSourceCreditId) fail("A recovered trading credit needs its original live request before it can be restored.");
+        }
         remap.set(oldId, await ctx.db.insert(table, fields));
       }
     }
@@ -180,19 +236,24 @@ export const restore = mutation({
           fields[field] = retainedLinks.has(linkKey(_id, field)) ? row[field] : remap.get(fields[field]);
         }
       }
+      if (table === "transactions") {
+        const sourceId = recoveredCreditSources.get(_id) ?? liveRows.get(_id)?.tradingSourceCreditId;
+        if (sourceId) fields.tradingSourceCreditId = sourceId;
+      }
       // Replaying queue deliveries could fund the same driver again externally.
       // Existing delivery state belongs to the live integration, not the backup.
       if (table === "smart_trading_requests") {
         const live = liveRows.get(_id);
-        if (!live || ["driverId", "transactionId", "previousRequestId", "previousCreditId"].some(field => row[field] && !retainedLinks.has(linkKey(_id, field)) && remap.get(row[field]) !== row[field])) fail("Trading-linked records were deleted. Contact support to restore without duplicating trades.");
+        if (!live || ["driverId", "transactionId", "previousRequestId", "previousCreditId"].some(field => row[field] && !retainedLinks.has(linkKey(_id, field)) && !((field === "transactionId" || field === "previousCreditId") && recoveredCreditSources.has(row[field])) && remap.get(row[field]) !== row[field])) fail("Trading-linked records were deleted. Contact support to restore without duplicating trades.");
         for (const field of tradingDeliveryFields) {
           if (live[field] === undefined) delete fields[field]; else fields[field] = live[field];
         }
       }
       await ctx.db.replace(remap.get(_id)! as Id<Table>, fields);
     }
+    const restoredIds = new Set(remap.values());
     for (const table of tables) for (const row of existing.get(table)!) {
-      if (!ids.has(row._id)) {
+      if (!restoredIds.has(row._id)) {
         if (table === "smart_trading_requests" && newerTradingIds.has(row._id)) continue;
         await ctx.db.delete(row._id);
       }
@@ -205,6 +266,6 @@ export const restore = mutation({
       }
     }
     // Convex commits this entire restore atomically; any error rolls it all back.
-    return { records: count, retainedHistoricalLinks: retainedLinks.size, preservedTradingRequests: newerTradingRequests.length };
+    return { records: count, retainedHistoricalLinks: retainedLinks.size, preservedTradingRequests: newerTradingRequests.length, recoveredTradingCredits: recoveredCreditSources.size };
   },
 });

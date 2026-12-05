@@ -17,10 +17,12 @@ export const claimRequest = internalMutation({
     if (!request) return null;
     const attempts = request.attempts + 1;
     await ctx.db.patch(request._id, { attempts, nextAttemptAt: now + 60_000 });
+    const credit = request.transactionId ? await ctx.db.get(request.transactionId) : null;
+    const previousCredit = request.previousCreditId ? await ctx.db.get(request.previousCreditId) : null;
     return { ...(request.previousRequestId?{previousRequestId:request.previousRequestId}:{}),
-      ...(request.previousCreditId?{previousCreditId:request.previousCreditId}:{}),
+      ...(request.previousCreditId?{previousCreditId:previousCredit?.tradingSourceCreditId ?? request.previousCreditId}:{}),
       ...(request.afterDriverPause?{afterDriverPause:true}:{}),
-      ...(request.transactionId ? {issuedCreditId:request.transactionId} : {}),
+      ...(request.transactionId ? {issuedCreditId:credit?.tradingSourceCreditId ?? request.transactionId} : {}),
       requestId: request._id, tradingCode: request.tradingCode,
       vehicleType: request.vehicleType, requestedAmountGhs: request.requestedAmountGhs,
       createdAt: request.createdAt, attempts };
@@ -158,7 +160,7 @@ export const claimActivity = internalMutation({
       await ctx.db.patch(request._id, { activityError: "Adjusted credit requires Smart Trading owner review" });
       return { skip: true as const, journey, requestId:request._id };
     }
-    const payload = { requestId: request._id, creditId: tx._id, principalPaidGhs, interestPaidGhs, penaltyPaidGhs, journey, dueAt: tx.dueAt };
+    const payload = { requestId: request._id, creditId: tx.tradingSourceCreditId ?? tx._id, principalPaidGhs, interestPaidGhs, penaltyPaidGhs, journey, dueAt: tx.dueAt };
     const fingerprint = JSON.stringify(payload);
     return { skip: false as const, payload, fingerprint, previous: request.lastActivityHash };
   },
@@ -215,7 +217,7 @@ export const demoHistory = internalQuery({
       const review=!!(tx.principalAdjustmentGhs||tx.interestAdjustmentGhs||tx.penaltyAdjustmentGhs)
         ||receipts.some(p=>p.reconciliationStatus!=="verified"||p.principalGhs===undefined||p.interestGhs===undefined||p.penaltyGhs===undefined)
         || Math.round((tx.amountPaidGhs??0)*100)!==booked;
-      return {principalSettledByPayment:principalSettledByPayment(tx,receipts),linked:linked.has(tx._id),requestId:linked.get(tx._id)??null,journey:traderJourney(tx,receipts,faults),id:tx._id,issued:tx.issuedAt,due:tx.dueAt,status:tx.status,amount:Math.round(tx.fuelAmountGhs*100),principal,interestPaid:tx.interestGhs>0&&interest>=Math.round(tx.interestGhs*100),review,
+      return {principalSettledByPayment:principalSettledByPayment(tx,receipts),linked:linked.has(tx._id),requestId:linked.get(tx._id)??null,journey:traderJourney(tx,receipts,faults),id:tx.tradingSourceCreditId ?? tx._id,issued:tx.issuedAt,due:tx.dueAt,status:tx.status,amount:Math.round(tx.fuelAmountGhs*100),principal,interestPaid:tx.interestGhs>0&&interest>=Math.round(tx.interestGhs*100),review,
         receipts:receipts.map(p=>({date:p.recordedAt,status:p.reconciliationStatus??"unverified",principal:p.principalGhs===undefined?null:Math.round(p.principalGhs*100),penalty:p.penaltyGhs===undefined?null:Math.round(p.penaltyGhs*100)}))};
     })};
   },
