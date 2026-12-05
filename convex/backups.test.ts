@@ -1,0 +1,80 @@
+import { it, expect } from "vitest";
+import { convexTest } from "convex-test";
+import schema from "./schema";
+import { modules } from "./test.setup";
+import { api } from "./_generated/api";
+
+async function fixture() {
+  const t = convexTest(schema, modules);
+  const ids = await t.run(async ctx => {
+    const owner = await ctx.db.insert("users", { role: "owner", tokenIdentifier: "owner" });
+    await ctx.db.insert("users", { role: "staff", tokenIdentifier: "staff" });
+    const branch = await ctx.db.insert("branches", { name: "Test", code: "T", isActive: true, nextSequence: 2, createdBy: owner });
+    const driver = await ctx.db.insert("drivers", { fullName: "Kojo", phone: "000", address: "Test", vehicleType: "Taxi", vehiclePlate: "TEST", gpsLatitude: 0, gpsLongitude: 0, branchId: branch, accountNumber: "T1", sequenceNumber: 1, isActive: true, registeredBy: owner });
+    const tx = await ctx.db.insert("transactions", { driverId: driver, fuelAmountGhs: 200, interestGhs: 20, totalOwedGhs: 200, interestCollectedUpfront: true, penaltyGhs: 0, amountPaidGhs: 50, issuedAt: "2099-01-01", dueAt: "2099-01-02", status: "pending", issuedBy: owner });
+    const payment = await ctx.db.insert("payments", { driverId: driver, transactionId: tx, amountGhs: 50, recordedBy: owner, recordedAt: "2099-01-01" });
+    return { owner, branch, driver, tx, payment };
+  });
+  return { t, ids, owner: t.withIdentity({ tokenIdentifier: "owner" }), staff: t.withIdentity({ tokenIdentifier: "staff" }) };
+}
+it("allows only the owner to back up and restore", async () => {
+  const { t, owner, staff } = await fixture();
+  const backupJson = JSON.stringify(await owner.query(api.backups.download, {}));
+  await expect(staff.query(api.backups.download, {})).rejects.toThrow();
+  await expect(staff.mutation(api.backups.restore, { backupJson })).rejects.toThrow();
+  await expect(t.mutation(api.backups.restore, { backupJson })).rejects.toThrow();
+});
+it("restores exact financial records, remaps deleted links and repeats without duplicates", async () => {
+  const { t, owner, ids } = await fixture();
+  const backup = await owner.query(api.backups.download, {});
+  expect(backup.data).not.toHaveProperty("users");
+  await t.run(async ctx => { await ctx.db.delete(ids.payment); await ctx.db.delete(ids.tx); await ctx.db.delete(ids.driver); });
+  await owner.mutation(api.backups.restore, { backupJson: JSON.stringify(backup) });
+  await owner.mutation(api.backups.restore, { backupJson: JSON.stringify(backup) });
+  const [drivers, txs, payments] = await t.run(async ctx => Promise.all([ctx.db.query("drivers").collect(), ctx.db.query("transactions").collect(), ctx.db.query("payments").collect()]));
+  expect(drivers).toHaveLength(1); expect(txs).toHaveLength(1); expect(payments).toHaveLength(1);
+  expect(txs[0]).toMatchObject({ driverId: drivers[0]._id, amountPaidGhs: 50, fuelAmountGhs: 200 });
+  expect(payments[0]).toMatchObject({ driverId: drivers[0]._id, transactionId: txs[0]._id, amountGhs: 50 });
+  expect(await t.run(ctx => ctx.db.get(ids.owner))).toMatchObject({ role: "owner" });
+});
+it("rolls back a malformed backup without changing existing data", async () => {
+  const { t, owner, ids } = await fixture();
+  const backup = await owner.query(api.backups.download, {});
+  const before = await t.run(ctx => ctx.db.get(ids.driver));
+  (backup.data.drivers[0] as Record<string, unknown>).fullName = "Changed";
+  delete (backup.data.payments[0] as Record<string, unknown>).amountGhs;
+  await expect(owner.mutation(api.backups.restore, { backupJson: JSON.stringify(backup) })).rejects.toThrow();
+  expect(await t.run(ctx => ctx.db.get(ids.driver))).toEqual(before);
+});
+it("rejects report-only and broken-reference backups", async () => {
+  const { owner } = await fixture();
+  await expect(owner.mutation(api.backups.restore, { backupJson: '{"manifest":{"version":"1.0"},"drivers":[]}' })).rejects.toThrow("Older report-only");
+  const backup = await owner.query(api.backups.download, {});
+  backup.data.drivers = [];
+  backup.manifest.records--;
+  await expect(owner.mutation(api.backups.restore, { backupJson: JSON.stringify(backup) })).rejects.toThrow("reference");
+});
+it("replaces newer financial changes while preserving surviving IDs", async () => {
+  const { t, owner, ids } = await fixture();
+  const backup = await owner.query(api.backups.download, {});
+  await t.run(async ctx => {
+    await ctx.db.patch(ids.payment, { amountGhs: 100 });
+    await ctx.db.patch(ids.tx, { amountPaidGhs: 100 });
+    await ctx.db.insert("payments", { driverId: ids.driver, transactionId: ids.tx, amountGhs: 20, recordedBy: ids.owner, recordedAt: "2099-01-02" });
+  });
+  await owner.mutation(api.backups.restore, { backupJson: JSON.stringify(backup) });
+  expect(await t.run(ctx => ctx.db.get(ids.tx))).toMatchObject({ amountPaidGhs: 50 });
+  expect(await t.run(ctx => ctx.db.get(ids.payment))).toMatchObject({ amountGhs: 50 });
+  expect(await t.run(ctx => ctx.db.query("payments").collect())).toHaveLength(1);
+});
+it("does not replay Smart Trading deliveries or remove newer trading activity", async () => {
+  const { t, owner, ids } = await fixture();
+  const request = await t.run(ctx => ctx.db.insert("smart_trading_requests", { driverId: ids.driver, transactionId: ids.tx, branchId: ids.branch, tradingCode: "S1", vehicleType: "Taxi", requestedAmountGhs: 200, createdBy: ids.owner, createdAt: "2099-01-01", deliveryStatus: "queued", nextAttemptAt: 0, attempts: 0 }));
+  const backup = await owner.query(api.backups.download, {});
+  await t.run(ctx => ctx.db.patch(request, { deliveryStatus: "delivered", deliveredAt: "2099-01-01", attempts: 1 }));
+  await owner.mutation(api.backups.restore, { backupJson: JSON.stringify(backup) });
+  expect(await t.run(ctx => ctx.db.get(request))).toMatchObject({ deliveryStatus: "delivered", attempts: 1 });
+  await t.run(ctx => ctx.db.delete(request));
+  await expect(owner.mutation(api.backups.restore, { backupJson: JSON.stringify(backup) })).rejects.toThrow("Trading-linked");
+  expect(await t.run(ctx => ctx.db.query("smart_trading_requests").collect())).toHaveLength(0);
+});

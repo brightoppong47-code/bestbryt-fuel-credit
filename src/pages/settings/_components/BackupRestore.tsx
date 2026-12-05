@@ -1,9 +1,9 @@
-import { useState } from "react";
-import { useConvex } from "convex/react";
+import { useRef, useState } from "react";
+import { useConvex, useQuery } from "convex/react";
 import { api } from "@/convex/_generated/api.js";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card.tsx";
 import { Button } from "@/components/ui/button.tsx";
-import { Download, Upload, AlertTriangle, Loader2, CheckCircle2, Database } from "lucide-react";
+import { Download, Upload, AlertTriangle, Loader2, Database } from "lucide-react";
 import { toast } from "sonner";
 import Papa from "papaparse";
 import {
@@ -11,16 +11,6 @@ import {
 } from "@/components/ui/dialog.tsx";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
-
-interface BackupManifest {
-  version: string;
-  exportedAt: string;
-  tables: {
-    transactions: number;
-    payments: number;
-    drivers: number;
-  };
-}
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -55,6 +45,48 @@ export function BackupRestore() {
   const convex = useConvex();
   const [loading, setLoading] = useState<string | null>(null);
   const [restoreOpen, setRestoreOpen] = useState(false);
+  const [selected, setSelected] = useState<{ json: string; name: string; records: number; date: string } | null>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const currentUser = useQuery(api.users.getCurrentUserData);
+  const isOwner = currentUser?.role === "owner";
+
+  const chooseBackup = async (file?: File) => {
+    if (!file) return;
+    setLoading("reading");
+    try {
+      if (file.size > 700000) throw new Error("This file is too large for in-app restore.");
+      const json = await file.text();
+      const backup = JSON.parse(json);
+      if (backup?.manifest?.app !== "bestbryt-fuel-credit" || backup.manifest.version !== "2.0" || !backup.data) {
+        throw new Error("Choose a Full Backup made with the updated fuel app. Older backups contain report summaries and cannot safely restore balances.");
+      }
+      setSelected({ json, name: file.name, records: backup.manifest.records, date: backup.manifest.exportedAt });
+      setRestoreOpen(true);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Cannot read this backup file.");
+    } finally {
+      setLoading(null);
+      if (fileInput.current) fileInput.current.value = "";
+    }
+  };
+
+  const handleRestore = async () => {
+    if (!selected || loading) return;
+    setLoading("restore");
+    try {
+      // Keep a fresh recovery copy before sending any changes to the server.
+      const recovery = await convex.query(api.backups.download, {});
+      downloadJson(recovery, `BBV-Before-Restore-${Date.now()}.json`);
+      const result = await convex.mutation(api.backups.restore, { backupJson: selected.json });
+      toast.success(`Data restored successfully — ${result.records} records.`);
+      setRestoreOpen(false);
+      setSelected(null);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Restore failed. Your data has not been changed.");
+    } finally {
+      setLoading(null);
+    }
+  };
 
   const today = new Date().toISOString().slice(0, 10);
 
@@ -63,26 +95,9 @@ export function BackupRestore() {
   const handleFullBackup = async () => {
     setLoading("full");
     try {
-      // Fetch all tables in parallel
-      const [transactions, drivers, payments] = await Promise.all([
-        convex.query(api.exports.getAllTransactionsForExport, {}),
-        convex.query(api.exports.getAllDriversForExport, {}),
-        convex.query(api.exports.getAllPaymentsForExport, {}),
-      ]);
-
-      const manifest: BackupManifest = {
-        version: "1.0",
-        exportedAt: new Date().toISOString(),
-        tables: {
-          transactions: transactions.length,
-          payments: payments.length,
-          drivers: drivers.length,
-        },
-      };
-
-      const backup = { manifest, transactions, drivers, payments };
+      const backup = await convex.query(api.backups.download, {});
       downloadJson(backup, `BBV-Backup-${today}.json`);
-      toast.success(`Backup complete — ${drivers.length} drivers, ${transactions.length} transactions, ${payments.length} payments.`);
+      toast.success(`Backup complete — ${backup.manifest.records} records.`);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Backup failed.");
     } finally {
@@ -126,7 +141,7 @@ export function BackupRestore() {
         </CardHeader>
         <CardContent className="space-y-4">
           <p className="text-xs text-muted-foreground leading-relaxed">
-            Export all your data as a backup. The JSON backup can be used to restore or migrate data.
+            Download your business records as a JSON backup and restore them here when needed.
             CSV files open cleanly in Excel and Google Sheets.
           </p>
 
@@ -134,7 +149,7 @@ export function BackupRestore() {
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
             <button
               onClick={handleFullBackup}
-              disabled={loading !== null}
+              disabled={loading !== null || !isOwner}
               className="flex items-center gap-3 rounded-xl border p-3.5 text-left hover:bg-muted/50 transition-colors disabled:opacity-50"
             >
               <div className="w-9 h-9 rounded-lg bg-primary/10 flex items-center justify-center shrink-0">
@@ -144,7 +159,7 @@ export function BackupRestore() {
               </div>
               <div className="min-w-0">
                 <p className="text-sm font-semibold">Full Backup (JSON)</p>
-                <p className="text-xs text-muted-foreground">All tables, all data</p>
+                <p className="text-xs text-muted-foreground">Business records and settings</p>
               </div>
             </button>
 
@@ -165,52 +180,30 @@ export function BackupRestore() {
             </button>
           </div>
 
-          {/* Restore notice */}
-          <div className="rounded-lg bg-amber-50 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-800 p-3 flex gap-3">
-            <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
-            <div className="text-xs text-amber-800 dark:text-amber-300 space-y-1">
-              <p className="font-semibold">About Restore</p>
-              <p className="leading-relaxed">
-                Data restore requires admin access. To restore from a JSON backup, contact your system administrator or use the Convex database dashboard in the Hercules App Builder (Advanced → Backend).
-              </p>
-            </div>
-          </div>
+          <input ref={fileInput} type="file" accept=".json,application/json" className="hidden" aria-label="Choose fuel app backup" onChange={e => void chooseBackup(e.target.files?.[0])} />
+          <Button className="w-full" disabled={!isOwner || loading !== null} onClick={() => fileInput.current?.click()}>
+            {loading === "restore" || loading === "reading" ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Upload className="mr-2 h-4 w-4" />}
+            {loading === "restore" ? "Restoring data…" : "Restore Data"}
+          </Button>
+          <p className="text-xs text-muted-foreground">Admin only. Choose your fuel app JSON backup, review it, then confirm. Login accounts and connection secrets are kept. Images require the original stored files.</p>
         </CardContent>
       </Card>
 
-      <RestoreInfoDialog open={restoreOpen} onClose={() => setRestoreOpen(false)} />
+      <Dialog open={restoreOpen} onOpenChange={open => { if (loading !== "restore") setRestoreOpen(open); }}>
+        <DialogContent onInteractOutside={e => { if (loading === "restore") e.preventDefault(); }} onEscapeKeyDown={e => { if (loading === "restore") e.preventDefault(); }}>
+          <DialogHeader><DialogTitle>Restore Data</DialogTitle></DialogHeader>
+          <div className="space-y-3 text-sm">
+            <p className="break-all font-medium">{selected?.name}</p>
+            <p>{selected?.records} records · Backup date: {selected?.date ? new Date(selected.date).toLocaleString() : ""}</p>
+            <p className="flex gap-2"><AlertTriangle className="h-5 w-5 shrink-0 text-amber-500" />This replaces current business records with the selected backup. Changes made after that backup will be removed.</p>
+            <p className="text-muted-foreground">A copy of your current data will download first. Keep this page open until the restore finishes.</p>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" disabled={loading === "restore"} onClick={() => setRestoreOpen(false)}>Cancel</Button>
+            <Button disabled={loading !== null} onClick={handleRestore}>{loading === "restore" ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}{loading === "restore" ? "Restoring…" : "Confirm Restore"}</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </>
-  );
-}
-
-function RestoreInfoDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
-  return (
-    <Dialog open={open} onOpenChange={(o) => { if (!o) onClose(); }}>
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle className="flex items-center gap-2">
-            <Upload className="w-4 h-4" />
-            Restore from Backup
-          </DialogTitle>
-        </DialogHeader>
-        <div className="space-y-3 text-sm text-muted-foreground leading-relaxed">
-          <div className="flex items-start gap-2">
-            <CheckCircle2 className="w-4 h-4 text-primary shrink-0 mt-0.5" />
-            <p>Your JSON backup contains all drivers, transactions, and payment records.</p>
-          </div>
-          <div className="flex items-start gap-2">
-            <CheckCircle2 className="w-4 h-4 text-primary shrink-0 mt-0.5" />
-            <p>To restore: go to <strong>Advanced → Backend</strong> in the Hercules App Builder and use the database dashboard to import your JSON file.</p>
-          </div>
-          <div className="flex items-start gap-2">
-            <AlertTriangle className="w-4 h-4 text-amber-500 shrink-0 mt-0.5" />
-            <p>Restoring will overwrite current data. Always take a fresh backup before restoring.</p>
-          </div>
-        </div>
-        <DialogFooter>
-          <Button onClick={onClose}>Got it</Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
   );
 }
