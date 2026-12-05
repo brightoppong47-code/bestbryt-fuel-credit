@@ -38,3 +38,17 @@ it("disables restore for staff", () => {
   render(<BackupRestore />);
   expect(screen.getByRole("button", { name: "Restore Data" })).toBeDisabled();
 });
+it("shows the server's readable backup error", async () => {
+  const { ConvexError } = await import("convex/values");
+  mocks.query.mockRejectedValue(new ConvexError("Backup exceeds the supported size. Your data has not been changed."));
+  render(<BackupRestore />);
+  fireEvent.click(screen.getByRole("button", { name: /Full Backup/ }));
+  await waitFor(() => expect(mocks.error).toHaveBeenCalledWith("Backup exceeds the supported size. Your data has not been changed."));
+});
+it("accepts a backup above the old 700 KB file limit", async () => {
+  render(<BackupRestore />);
+  // Size limits must agree between download, file selection, and restore.
+  select({ ...backup, data: { notes: "x".repeat(710000) } });
+  expect(await screen.findByRole("button", { name: "Confirm Restore" })).toBeEnabled();
+  expect(mocks.mutation).not.toHaveBeenCalled();
+});

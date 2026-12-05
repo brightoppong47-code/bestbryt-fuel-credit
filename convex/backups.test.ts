@@ -78,3 +78,28 @@ it("does not replay Smart Trading deliveries or remove newer trading activity", 
   await expect(owner.mutation(api.backups.restore, { backupJson: JSON.stringify(backup) })).rejects.toThrow("Trading-linked");
   expect(await t.run(ctx => ctx.db.query("smart_trading_requests").collect())).toHaveLength(0);
 });
+it("backs up and restores more than 1,500 records and 700 KB without per-record database reads", async () => {
+  const { t, owner, ids } = await fixture();
+  await t.run(async ctx => {
+    const original = (await ctx.db.get(ids.driver))!;
+    const { _id, _creationTime, ...fields } = original;
+    for (let n = 0; n < 1600; n++) {
+      await ctx.db.insert("drivers", { ...fields, accountNumber: `T${n + 2}`, sequenceNumber: n + 2, notes: "Test backup notes. ".repeat(40) });
+    }
+  });
+  const backup = await owner.query(api.backups.download, {});
+  expect(backup.manifest.records).toBe(1604);
+  const backupJson = JSON.stringify(backup);
+  expect(new TextEncoder().encode(backupJson).length).toBeGreaterThan(700000);
+  await t.run(ctx => ctx.db.patch(ids.driver, { fullName: "Changed" }));
+  await owner.mutation(api.backups.restore, { backupJson });
+  expect(await t.run(ctx => ctx.db.get(ids.driver))).toMatchObject({ fullName: "Kojo" });
+  expect(await t.run(ctx => ctx.db.query("drivers").collect())).toHaveLength(1601);
+});
+it("returns a client-readable error instead of truncating an oversized backup", async () => {
+  const { t, owner } = await fixture();
+  await t.run(async ctx => {
+    for (let n = 0; n < 6001; n++) await ctx.db.insert("app_settings", { key: `test-${n}` });
+  });
+  await expect(owner.query(api.backups.download, {})).rejects.toThrow("6,000 records or 4 MB");
+});
