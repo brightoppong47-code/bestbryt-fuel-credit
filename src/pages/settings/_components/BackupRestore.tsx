@@ -1,6 +1,7 @@
+import { getDeviceBackupInfo, getDeviceBackupJson, saveDeviceBackup, type DeviceBackupInfo } from "@/lib/deviceBackup";
 import { ConvexError } from "convex/values";
 import { BACKUP_BYTE_LIMIT, BACKUP_FILE_BYTE_LIMIT, BACKUP_LIMIT_MESSAGE } from "../../../../shared/backupLimits";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useConvex, useQuery } from "convex/react";
 import { api } from "@/convex/_generated/api.js";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card.tsx";
@@ -21,7 +22,7 @@ function backupError(err: unknown, fallback: string) {
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
 function downloadJson(data: unknown, filename: string) {
-  const blob = new Blob([JSON.stringify(data)], { type: "application/json" });
+  const blob = new Blob([(typeof data === "string" ? data : JSON.stringify(data))], { type: "application/json" });
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
@@ -55,6 +56,31 @@ export function BackupRestore() {
   const fileInput = useRef<HTMLInputElement>(null);
   const currentUser = useQuery(api.users.getCurrentUserData);
   const isOwner = currentUser?.role === "owner";
+  const ownerId = isOwner ? currentUser?._id : undefined;
+  const [deviceBackup, setDeviceBackup] = useState<DeviceBackupInfo | null>(null);
+  useEffect(() => {
+    let active = true;
+    setDeviceBackup(null);
+    if (ownerId) void getDeviceBackupInfo(ownerId).then(info => {
+      if (active) setDeviceBackup(info ?? null);
+    }).catch(() => { /* File-based backup stays available if device storage is disabled. */ });
+    return () => { active = false; };
+  }, [ownerId]);
+
+  const restoreDeviceBackup = async () => {
+    if (!ownerId || !deviceBackup || loading) return;
+    setLoading("reading");
+    try {
+      const json = await getDeviceBackupJson(ownerId);
+      if (!json) throw new Error("The saved backup is no longer on this device. Download a new Full Backup first.");
+      const backup = JSON.parse(json);
+      if (backup?.manifest?.app !== "bestbryt-fuel-credit" || backup.manifest.version !== "2.0") throw new Error("The saved backup is invalid. Download a new Full Backup.");
+      setSelected({ json, name: deviceBackup.name, records: backup.manifest.records, date: backup.manifest.exportedAt });
+      setRestoreOpen(true);
+    } catch (err) {
+      toast.error(backupError(err, "Cannot open the saved backup. Download a new Full Backup first."));
+    } finally { setLoading(null); }
+  };
 
   const chooseBackup = async (file?: File) => {
     if (!file) return;
@@ -103,8 +129,21 @@ export function BackupRestore() {
     setLoading("full");
     try {
       const backup = await convex.query(api.backups.download, {});
-      downloadJson(backup, `BBV-Backup-${today}.json`);
+      const name = `BBV-Backup-${today}.json`;
+      const json = JSON.stringify(backup);
+      let saved = false;
+      if (ownerId) {
+        try {
+          const info = { name, date: backup.manifest.exportedAt, records: backup.manifest.records };
+          // Finish saving before Android opens its download notification.
+          await saveDeviceBackup(ownerId, info, json);
+          setDeviceBackup(info);
+          saved = true;
+        } catch { /* Keep the download available when browser storage is full/disabled. */ }
+      }
+      downloadJson(json, name);
       toast.success(`Backup complete — ${backup.manifest.records} records.`);
+      if (!saved) toast.info("Download complete. Quick restore could not be saved on this device; keep the downloaded file.");
     } catch (err) {
       toast.error(backupError(err, "Backup could not complete. Refresh the app and try again. If it continues, contact admin."));
     } finally {
@@ -187,6 +226,12 @@ export function BackupRestore() {
             </button>
           </div>
 
+          <div className="rounded-xl border p-3.5 space-y-2">
+            <p className="text-sm font-semibold">Quick restore on this device</p>
+            <p className="text-xs text-muted-foreground">Avoid the phone's file chooser. Download a Full Backup first, then restore its saved copy here.</p>
+            {deviceBackup && <p className="text-xs text-muted-foreground">{deviceBackup.records} records · {new Date(deviceBackup.date).toLocaleString()}</p>}
+            <Button className="w-full" variant="secondary" disabled={!ownerId || !deviceBackup || loading !== null} onClick={restoreDeviceBackup}>Restore Last Backup</Button>
+          </div>
           <input ref={fileInput} type="file" accept=".json,application/json" className="hidden" aria-label="Choose fuel app backup" onChange={e => void chooseBackup(e.target.files?.[0])} />
           <Button className="w-full" disabled={!isOwner || loading !== null} onClick={() => fileInput.current?.click()}>
             {loading === "restore" || loading === "reading" ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Upload className="mr-2 h-4 w-4" />}

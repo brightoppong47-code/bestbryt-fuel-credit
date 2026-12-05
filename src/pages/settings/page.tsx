@@ -1,3 +1,4 @@
+import { useSearchParams } from "react-router-dom";
 import { Component, useState, type ReactNode } from "react";
 import { useQuery, useMutation, useAction } from "convex/react";
 import { api } from "@/convex/_generated/api.js";
@@ -390,14 +391,21 @@ const TAB_CONFIG: { id: SettingsTab; label: string; icon: React.ComponentType<{ 
 ];
 
 export default function SettingsPage() {
-  const staffList = useQuery(api.users.listStaff);
-  const invites = useQuery(api.users.listInvites);
-  const branches = useQuery(api.branches.listBranches);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const requestedTab = searchParams.get("tab");
+  const activeTab = TAB_CONFIG.some(tab => tab.id === requestedTab) ? requestedTab as SettingsTab : "team";
+  const setActiveTab = (tab: SettingsTab) => setSearchParams(previous => {
+    const next = new URLSearchParams(previous);
+    next.set("tab", tab);
+    return next;
+  }, { replace: true });
+  const staffList = useQuery(api.users.listStaff, activeTab === "team" ? {} : "skip");
+  const invites = useQuery(api.users.listInvites, activeTab === "team" ? {} : "skip");
+  const branches = useQuery(api.branches.listBranches, activeTab === "team" ? {} : "skip");
   const currentUser = useQuery(api.users.getCurrentUserData);
   const appSettings = useQuery(api.appSettings.getAppSettings);
   const deleteInvite = useMutation(api.users.deleteInvite);
 
-  const [activeTab, setActiveTab] = useState<SettingsTab>("team");
   const [createBranchOpen, setCreateBranchOpen] = useState(false);
   const [createUserOpen, setCreateUserOpen] = useState(false);
   const [pendingUser,setPendingUser]=useState<{email:string;name?:string;role:Role}|undefined>();
