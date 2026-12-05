@@ -8,6 +8,13 @@ import { BACKUP_RECORD_LIMIT as limit, BACKUP_BYTE_LIMIT, BACKUP_LIMIT_MESSAGE }
 export const tables = ["branches", "drivers", "transactions", "payments", "transaction_adjustments", "branch_cash_counts", "collection_handovers", "collection_reconciliation_events", "eod_reports", "complaints", "message_logs", "app_settings", "smart_trading_counters", "smart_trading_requests"] as const;
 type Table = typeof tables[number];
 function fail(message: string): never { throw new ConvexError(message); }
+const tradingDeliveryFields = ["deliveryStatus", "nextAttemptAt", "attempts", "deliveredAt", "lastError", "nextActivityAt", "lastActivityHash", "activityError"] as const;
+const historicalReferenceFields: Partial<Record<Table, readonly string[]>> = {
+  message_logs: ["transactionId"],
+  smart_trading_requests: ["transactionId", "previousCreditId", "previousRequestId"],
+  transaction_adjustments: ["transactionId"],
+  collection_reconciliation_events: ["paymentId", "handoverId"],
+};
 const references: Record<string, string> = {
   branchId: "branches", driverId: "drivers", transactionId: "transactions", previousCreditId: "transactions",
   paymentId: "payments", handoverId: "collection_handovers", previousRequestId: "smart_trading_requests",
@@ -77,6 +84,18 @@ export const restore = mutation({
     if (users.length > 500) fail("Too many staff accounts for in-app restore. Contact support.");
     const userIds = new Set(users.map(user => user._id as string));
     const storageIds = new Set<string>();
+    const retainedLinks = new Set<string>();
+    const linkKey = (id: string, field: string) => `${id}:${field}`;
+    // Delete-credit operations retain audit and integration history. A snapshot
+    // may faithfully contain those old IDs. Preserve them only for unchanged
+    // live history when the referenced record is also absent from the live DB.
+    const matchesLiveHistory = (table: Table, row: Record<string, unknown>) => {
+      const live = liveRows.get(row._id as string);
+      if (!live) return false;
+      const ignored = new Set<string>(table === "smart_trading_requests" ? tradingDeliveryFields : []);
+      return [...new Set([...Object.keys(row), ...Object.keys(live)])]
+        .every(key => ignored.has(key) || JSON.stringify(row[key]) === JSON.stringify(live[key]));
+    };
     // Validate all references before writing; unresolved users are not reassigned.
     for (const table of tables) for (const row of data[table]) {
       for (const [field, target] of Object.entries(references)) {
@@ -86,7 +105,15 @@ export const restore = mutation({
         if (target === "users") {
           if (!userIds.has(value)) fail("A staff account referenced by this backup no longer exists. Contact support to restore it safely.");
         } else if (target === "_storage") storageIds.add(value);
-        else if (ids.get(value)?.table !== target) fail(`Backup has a missing ${target} reference.`);
+        else if (ids.get(value)?.table !== target) {
+          if (historicalReferenceFields[table]?.includes(field)
+            && ctx.db.normalizeId(target as Table, value)
+            && !liveRows.has(value) && matchesLiveHistory(table, row)) {
+            retainedLinks.add(linkKey(row._id, field));
+          } else {
+            fail(`Backup has a missing ${target} reference in ${table}.${field}. No data has been changed. Choose a complete backup or contact support to recover the missing record.`);
+          }
+        }
       }
     }
     if (storageIds.size > 3000) fail("Too many image references for in-app restore. Contact support.");
@@ -110,14 +137,16 @@ export const restore = mutation({
     for (const table of tables) for (const row of data[table]) {
       const { _id, _creationTime, ...fields } = row;
       for (const [field, target] of Object.entries(references)) {
-        if (target !== "users" && target !== "_storage" && fields[field] !== undefined) fields[field] = remap.get(fields[field]);
+        if (target !== "users" && target !== "_storage" && fields[field] !== undefined) {
+          fields[field] = retainedLinks.has(linkKey(_id, field)) ? row[field] : remap.get(fields[field]);
+        }
       }
       // Replaying queue deliveries could fund the same driver again externally.
       // Existing delivery state belongs to the live integration, not the backup.
       if (table === "smart_trading_requests") {
         const live = liveRows.get(_id);
-        if (!live || ["driverId", "transactionId", "previousRequestId", "previousCreditId"].some(field => row[field] && remap.get(row[field]) !== row[field])) fail("Trading-linked records were deleted. Contact support to restore without duplicating trades.");
-        for (const field of ["deliveryStatus", "nextAttemptAt", "attempts", "deliveredAt", "lastError", "nextActivityAt", "lastActivityHash", "activityError"] as const) {
+        if (!live || ["driverId", "transactionId", "previousRequestId", "previousCreditId"].some(field => row[field] && !retainedLinks.has(linkKey(_id, field)) && remap.get(row[field]) !== row[field])) fail("Trading-linked records were deleted. Contact support to restore without duplicating trades.");
+        for (const field of tradingDeliveryFields) {
           if (live[field] === undefined) delete fields[field]; else fields[field] = live[field];
         }
       }
@@ -137,6 +166,6 @@ export const restore = mutation({
       }
     }
     // Convex commits this entire restore atomically; any error rolls it all back.
-    return { records: count };
+    return { records: count, retainedHistoricalLinks: retainedLinks.size };
   },
 });
