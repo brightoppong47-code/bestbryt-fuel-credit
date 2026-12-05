@@ -123,6 +123,45 @@ export const restore = mutation({
     for (const user of users) for (const branchId of [...(user.branchIds ?? []), ...(user.branchId ? [user.branchId] : [])]) {
       if (!ids.has(branchId)) fail("A staff member is assigned to a branch missing from this backup. Update their branch assignment first.");
     }
+    // Integration sync can add a request after download for an unchanged credit.
+    // Keep those live requests, but refuse to roll back any record they depend on.
+    const snapshotRows = new Map<string, Record<string, unknown>>();
+    for (const table of tables) for (const row of data[table]) snapshotRows.set(row._id, row);
+    const newerTradingRequests = (existing.get("smart_trading_requests") ?? [])
+      .filter(row => !ids.has(row._id));
+    const newerTradingIds = new Set(newerTradingRequests.map(row => row._id as string));
+    const snapshotPaymentsByCredit = new Map<string, Record<string, unknown>[]>();
+    const livePaymentsByCredit = new Map<string, Record<string, unknown>[]>();
+    for (const payment of data.payments) {
+      const list = snapshotPaymentsByCredit.get(payment.transactionId) ?? [];
+      list.push(payment); snapshotPaymentsByCredit.set(payment.transactionId, list);
+    }
+    for (const payment of existing.get("payments") ?? []) {
+      const row = liveRows.get(payment._id)!;
+      const list = livePaymentsByCredit.get(row.transactionId as string) ?? [];
+      list.push(row); livePaymentsByCredit.set(row.transactionId as string, list);
+    }
+    const checkedTradingTargets = new Set<string>();
+    const tradingConflict = () => fail("New trading activity conflicts with this backup. Download a fresh Full Backup and use Restore Last Backup. No data has been changed.");
+    for (const request of newerTradingRequests) {
+      const live = liveRows.get(request._id)!;
+      for (const [field, target] of Object.entries(references)) {
+        const value = live[field];
+        if (typeof value !== "string" || target === "users" || target === "_storage") continue;
+        // Keep existing historical links to earlier deleted requests/credits.
+        if ((field === "previousRequestId" || field === "previousCreditId") && !liveRows.has(value) && !ids.has(value)) continue;
+        if (target === "smart_trading_requests" && newerTradingIds.has(value)) continue;
+        if (checkedTradingTargets.has(value)) continue;
+        const snapshot = snapshotRows.get(value);
+        if (!snapshot || ids.get(value)?.table !== target || !matchesLiveHistory(target as Table, snapshot)) tradingConflict();
+        if (target === "transactions") {
+          const snapshotPayments = snapshotPaymentsByCredit.get(value) ?? [];
+          const livePayments = livePaymentsByCredit.get(value) ?? [];
+          if (snapshotPayments.length !== livePayments.length || snapshotPayments.some(payment => !matchesLiveHistory("payments", payment))) tradingConflict();
+        }
+        checkedTradingTargets.add(value);
+      }
+    }
     // Keep surviving IDs so external trading references remain stable. Missing
     // documents receive new IDs and every internal relationship is remapped.
     const remap = new Map<string, string>();
@@ -154,7 +193,7 @@ export const restore = mutation({
     }
     for (const table of tables) for (const row of existing.get(table)!) {
       if (!ids.has(row._id)) {
-        if (table === "smart_trading_requests") fail("New trading activity exists since this backup. Contact support to reconcile it before restoring.");
+        if (table === "smart_trading_requests" && newerTradingIds.has(row._id)) continue;
         await ctx.db.delete(row._id);
       }
     }
@@ -166,6 +205,6 @@ export const restore = mutation({
       }
     }
     // Convex commits this entire restore atomically; any error rolls it all back.
-    return { records: count, retainedHistoricalLinks: retainedLinks.size };
+    return { records: count, retainedHistoricalLinks: retainedLinks.size, preservedTradingRequests: newerTradingRequests.length };
   },
 });
