@@ -156,3 +156,39 @@ it("preserves message history after credit reset without creating a transaction"
   expect(await t.run(ctx => ctx.db.get(log))).toMatchObject({ transactionId: ids.tx, body: "Historical message" });
   expect(await t.run(ctx => ctx.db.get(ids.tx))).toBeNull();
 });
+it("keeps a new integration request when its credit and receipts match the backup", async () => {
+  const { t, owner, ids } = await fixture();
+  const backupJson = JSON.stringify(await owner.query(api.backups.download, {}));
+  const request = await t.run(ctx => ctx.db.insert("smart_trading_requests", { driverId: ids.driver, transactionId: ids.tx, branchId: ids.branch, tradingCode: "S1", vehicleType: "Taxi", requestedAmountGhs: 200, createdBy: ids.owner, createdAt: "2099-01-01", deliveryStatus: "delivered", nextAttemptAt: 0, attempts: 1 }));
+  const before = await t.run(ctx => ctx.db.get(request));
+  const result = await owner.mutation(api.backups.restore, { backupJson });
+  expect(result.preservedTradingRequests).toBe(1);
+  expect(await t.run(ctx => ctx.db.get(request))).toEqual(before);
+  expect(await t.run(ctx => ctx.db.get(ids.payment))).toMatchObject({ amountGhs: 50 });
+  await owner.mutation(api.backups.restore, { backupJson });
+  expect(await t.run(ctx => ctx.db.query("smart_trading_requests").collect())).toHaveLength(1);
+});
+it("blocks restore when a newer trading request's payment changed after backup", async () => {
+  const { t, owner, ids } = await fixture();
+  const backupJson = JSON.stringify(await owner.query(api.backups.download, {}));
+  await t.run(async ctx => {
+    await ctx.db.insert("smart_trading_requests", { driverId: ids.driver, transactionId: ids.tx, branchId: ids.branch, tradingCode: "S1", vehicleType: "Taxi", requestedAmountGhs: 200, createdBy: ids.owner, createdAt: "2099-01-01", deliveryStatus: "delivered", nextAttemptAt: 0, attempts: 1 });
+    await ctx.db.patch(ids.payment, { amountGhs: 100 });
+    await ctx.db.patch(ids.tx, { amountPaidGhs: 100 });
+  });
+  await expect(owner.mutation(api.backups.restore, { backupJson })).rejects.toThrow("New trading activity conflicts");
+  expect(await t.run(ctx => ctx.db.get(ids.tx))).toMatchObject({ amountPaidGhs: 100 });
+  expect(await t.run(ctx => ctx.db.get(ids.payment))).toMatchObject({ amountGhs: 100 });
+});
+it("blocks restore that would delete a newer request's fuel credit", async () => {
+  const { t, owner, ids } = await fixture();
+  const backupJson = JSON.stringify(await owner.query(api.backups.download, {}));
+  await t.run(async ctx => {
+    const old = (await ctx.db.get(ids.tx))!;
+    const { _id, _creationTime, ...fields } = old;
+    const nextCredit = await ctx.db.insert("transactions", { ...fields, issuedAt: "2099-01-03" });
+    await ctx.db.insert("smart_trading_requests", { driverId: ids.driver, transactionId: nextCredit, branchId: ids.branch, tradingCode: "S1", vehicleType: "Taxi", requestedAmountGhs: 200, createdBy: ids.owner, createdAt: "2099-01-03", deliveryStatus: "delivered", nextAttemptAt: 0, attempts: 1 });
+  });
+  await expect(owner.mutation(api.backups.restore, { backupJson })).rejects.toThrow("New trading activity conflicts");
+  expect(await t.run(ctx => ctx.db.query("transactions").collect())).toHaveLength(2);
+});
