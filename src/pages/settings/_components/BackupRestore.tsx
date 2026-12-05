@@ -1,3 +1,5 @@
+import { ConvexError } from "convex/values";
+import { BACKUP_BYTE_LIMIT, BACKUP_FILE_BYTE_LIMIT, BACKUP_LIMIT_MESSAGE } from "../../../../shared/backupLimits";
 import { useRef, useState } from "react";
 import { useConvex, useQuery } from "convex/react";
 import { api } from "@/convex/_generated/api.js";
@@ -10,12 +12,16 @@ import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter,
 } from "@/components/ui/dialog.tsx";
 
-// ─── Types ────────────────────────────────────────────────────────────────────
+function backupError(err: unknown, fallback: string) {
+  if (err instanceof ConvexError && typeof err.data === "string") return err.data;
+  if (err instanceof Error && !err.message.includes("Server Error")) return err.message;
+  return fallback;
+}
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
 function downloadJson(data: unknown, filename: string) {
-  const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
+  const blob = new Blob([JSON.stringify(data)], { type: "application/json" });
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
@@ -54,16 +60,17 @@ export function BackupRestore() {
     if (!file) return;
     setLoading("reading");
     try {
-      if (file.size > 700000) throw new Error("This file is too large for in-app restore.");
-      const json = await file.text();
-      const backup = JSON.parse(json);
+      if (file.size > BACKUP_FILE_BYTE_LIMIT) throw new Error(BACKUP_LIMIT_MESSAGE);
+      const backup = JSON.parse(await file.text());
+      const json = JSON.stringify(backup);
+      if (new TextEncoder().encode(json).length > BACKUP_BYTE_LIMIT) throw new Error(BACKUP_LIMIT_MESSAGE);
       if (backup?.manifest?.app !== "bestbryt-fuel-credit" || backup.manifest.version !== "2.0" || !backup.data) {
         throw new Error("Choose a Full Backup made with the updated fuel app. Older backups contain report summaries and cannot safely restore balances.");
       }
       setSelected({ json, name: file.name, records: backup.manifest.records, date: backup.manifest.exportedAt });
       setRestoreOpen(true);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Cannot read this backup file.");
+      toast.error(backupError(err, "Cannot read this backup file. Choose a valid fuel app JSON backup."));
     } finally {
       setLoading(null);
       if (fileInput.current) fileInput.current.value = "";
@@ -82,7 +89,7 @@ export function BackupRestore() {
       setRestoreOpen(false);
       setSelected(null);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Restore failed. Your data has not been changed.");
+      toast.error(backupError(err, "Restore failed. Your data has not been changed. Refresh the app and try again."));
     } finally {
       setLoading(null);
     }
@@ -99,7 +106,7 @@ export function BackupRestore() {
       downloadJson(backup, `BBV-Backup-${today}.json`);
       toast.success(`Backup complete — ${backup.manifest.records} records.`);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Backup failed.");
+      toast.error(backupError(err, "Backup could not complete. Refresh the app and try again. If it continues, contact admin."));
     } finally {
       setLoading(null);
     }
@@ -185,7 +192,7 @@ export function BackupRestore() {
             {loading === "restore" || loading === "reading" ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Upload className="mr-2 h-4 w-4" />}
             {loading === "restore" ? "Restoring data…" : "Restore Data"}
           </Button>
-          <p className="text-xs text-muted-foreground">Admin only. Choose your fuel app JSON backup, review it, then confirm. Login accounts and connection secrets are kept. Images require the original stored files.</p>
+          <p className="text-xs text-muted-foreground">Admin only. Choose your fuel app JSON backup, review it, then confirm. Login accounts and connection secrets are kept. Images require the original stored files. In-app restore supports up to 6,000 records and 4 MB.</p>
         </CardContent>
       </Card>
 
