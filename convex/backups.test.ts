@@ -2,7 +2,7 @@ import { it, expect } from "vitest";
 import { convexTest } from "convex-test";
 import schema from "./schema";
 import { modules } from "./test.setup";
-import { api } from "./_generated/api";
+import { api, internal } from "./_generated/api";
 
 async function fixture() {
   const t = convexTest(schema, modules);
@@ -191,4 +191,75 @@ it("blocks restore that would delete a newer request's fuel credit", async () =>
   });
   await expect(owner.mutation(api.backups.restore, { backupJson })).rejects.toThrow("New trading activity conflicts");
   expect(await t.run(ctx => ctx.db.query("transactions").collect())).toHaveLength(2);
+});
+
+it("recovers a deleted unpaid GH200 credit under its original trade identity and repeats safely", async () => {
+  const { t, owner, ids } = await fixture();
+  const request = await t.run(async ctx => {
+    await ctx.db.delete(ids.payment);
+    await ctx.db.patch(ids.tx, { amountPaidGhs: 0 });
+    const original = (await ctx.db.get(ids.tx))!;
+    const { _id, _creationTime, ...fields } = original;
+    const previousCreditId = await ctx.db.insert("transactions", fields);
+    await ctx.db.delete(previousCreditId);
+    return ctx.db.insert("smart_trading_requests", { previousCreditId, driverId: ids.driver, transactionId: ids.tx, branchId: ids.branch, tradingCode: "S1", vehicleType: "Taxi", requestedAmountGhs: 200, createdBy: ids.owner, createdAt: "2099-01-01", deliveryStatus: "delivered", deliveredAt: "2099-01-01", nextAttemptAt: 0, nextActivityAt: 0, attempts: 1 });
+  });
+  const beforeEvent = await t.mutation(internal.smartTrading.claimActivity, {});
+  expect(beforeEvent && !beforeEvent.skip).toBeTruthy();
+  if (!beforeEvent || beforeEvent.skip) throw new Error("Missing baseline activity");
+  await t.mutation(internal.smartTrading.finishActivity, { requestId: request, fingerprint: beforeEvent.fingerprint });
+  const backupJson = JSON.stringify(await owner.query(api.backups.download, {}));
+  const expected = await t.run(async ctx => JSON.stringify(await ctx.db.get(ids.tx)));
+  await owner.mutation(api.admin.deleteCorrectionEntry, { table: "transactions", id: ids.tx, expected });
+  expect(await t.run(ctx => ctx.db.get(ids.tx))).toBeNull();
+  const result = await owner.mutation(api.backups.restore, { backupJson });
+  expect(result.recoveredTradingCredits).toBe(1);
+  const recovered = (await t.run(ctx => ctx.db.query("transactions").collect()))[0];
+  expect(recovered).toMatchObject({ fuelAmountGhs: 200, amountPaidGhs: 0, tradingSourceCreditId: ids.tx, status: "pending" });
+  expect(recovered._id).not.toBe(ids.tx);
+  expect(await t.run(ctx => ctx.db.get(request))).toMatchObject({ transactionId: recovered._id, deliveryStatus: "delivered", attempts: 1, lastActivityHash: beforeEvent.fingerprint });
+  expect(await t.mutation(internal.smartTrading.claimRequest, {})).toBeNull();
+  await t.run(ctx => ctx.db.patch(request, { nextActivityAt: 0 }));
+  const afterEvent = await t.mutation(internal.smartTrading.claimActivity, {});
+  if (!afterEvent || afterEvent.skip) throw new Error("Missing recovered activity");
+  expect(afterEvent.payload.creditId).toBe(ids.tx);
+  expect(afterEvent.fingerprint).toBe(beforeEvent.fingerprint);
+  expect(afterEvent.previous).toBe(beforeEvent.fingerprint);
+  await owner.mutation(api.backups.restore, { backupJson });
+  expect(await t.run(ctx => ctx.db.query("transactions").collect())).toHaveLength(1);
+  expect(await t.run(ctx => ctx.db.get(request))).toMatchObject({ transactionId: recovered._id });
+  expect(await t.run(ctx => ctx.db.query("payments").collect())).toHaveLength(0);
+  expect(await t.run(ctx => ctx.db.query("smart_trading_requests").collect())).toHaveLength(1);
+  // A new backup also preserves the source identity on an ordinary later restore.
+  const fresh = JSON.stringify(await owner.query(api.backups.download, {}));
+  await owner.mutation(api.backups.restore, { backupJson: fresh });
+  expect(await t.run(ctx => ctx.db.get(recovered._id))).toMatchObject({ tradingSourceCreditId: ids.tx });
+  await t.run(async ctx => {
+    await ctx.db.patch(recovered._id, { amountPaidGhs: 10 });
+    await ctx.db.insert("payments", { transactionId: recovered._id, driverId: ids.driver, amountGhs: 10, recordedBy: ids.owner, recordedAt: "2099-01-02" });
+  });
+  await expect(owner.mutation(api.backups.restore, { backupJson })).rejects.toThrow("has changed since this backup");
+  expect(await t.run(ctx => ctx.db.get(recovered._id))).toMatchObject({ amountPaidGhs: 10 });
+});
+it("does not automatically recover deleted trading credit with repayment history", async () => {
+  const { t, owner, ids } = await fixture();
+  await t.run(ctx => ctx.db.insert("smart_trading_requests", { driverId: ids.driver, transactionId: ids.tx, branchId: ids.branch, tradingCode: "S1", vehicleType: "Taxi", requestedAmountGhs: 200, createdBy: ids.owner, createdAt: "2099-01-01", deliveryStatus: "delivered", nextAttemptAt: 0, attempts: 1 }));
+  const backupJson = JSON.stringify(await owner.query(api.backups.download, {}));
+  await t.run(async ctx => { await ctx.db.delete(ids.payment); await ctx.db.delete(ids.tx); });
+  await expect(owner.mutation(api.backups.restore, { backupJson })).rejects.toThrow("payment history needs review");
+  expect(await t.run(ctx => ctx.db.query("transactions").collect())).toHaveLength(0);
+});
+it("keeps original issued and previous credit IDs in future bridge payloads after recovery", async () => {
+  const { t, ids } = await fixture();
+  const request = await t.run(async ctx => {
+    const original = (await ctx.db.get(ids.tx))!;
+    const { _id, _creationTime, ...fields } = original;
+    await ctx.db.delete(ids.payment); await ctx.db.delete(ids.tx);
+    const restored = await ctx.db.insert("transactions", { ...fields, amountPaidGhs: 0, tradingSourceCreditId: ids.tx });
+    return ctx.db.insert("smart_trading_requests", { driverId: ids.driver, transactionId: restored, previousCreditId: restored, branchId: ids.branch, tradingCode: "S1", vehicleType: "Taxi", requestedAmountGhs: 200, createdBy: ids.owner, createdAt: "2099-01-01", deliveryStatus: "queued", nextAttemptAt: 0, attempts: 0 });
+  });
+  const payload = await t.mutation(internal.smartTrading.claimRequest, {});
+  expect(payload).toMatchObject({ requestId: request, issuedCreditId: ids.tx, previousCreditId: ids.tx });
+  const history = await t.query(internal.smartTrading.demoHistory, { driver: ids.driver });
+  expect(history?.credits[0].id).toBe(ids.tx);
 });

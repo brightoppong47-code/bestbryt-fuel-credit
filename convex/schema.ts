@@ -144,6 +144,8 @@ export default defineSchema({
 
   // Each fuel credit issued to a driver
   transactions: defineTable({
+    // Restore may allocate a new local ID; the external trading credit keeps its original ID.
+    tradingSourceCreditId: v.optional(v.id("transactions")),
     driverId: v.id("drivers"),
     // Amounts
     fuelAmountGhs: v.number(),
