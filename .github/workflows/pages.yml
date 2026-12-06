@@ -25,7 +25,7 @@ jobs:
       - run: pnpm test
       - name: Build website
         env:
-          VITE_BASE_PATH: /bestbryt-fuel-credit/
+          VITE_BASE_PATH: /
           VITE_CONVEX_URL: https://blissful-hawk-149.convex.cloud
           VITE_HERCULES_OIDC_AUTHORITY: ${{ secrets.VITE_HERCULES_OIDC_AUTHORITY }}
           VITE_HERCULES_OIDC_CLIENT_ID: ${{ secrets.VITE_HERCULES_OIDC_CLIENT_ID }}
