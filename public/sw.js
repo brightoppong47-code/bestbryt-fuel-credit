@@ -1,9 +1,9 @@
-// Bump this version on every publish — it signals existing installs to update.
+
+// BESTBRYT Fuel service worker
 const CACHE_PREFIX = `bbv-${new URL(self.registration.scope).pathname}-`;
-const CACHE_NAME = `${CACHE_PREFIX}assets-v13`;
+const CACHE_NAME = `${CACHE_PREFIX}assets-v14`;
 const OFFLINE_URL = new URL("offline.html", self.registration.scope).href;
 
-// Static assets to pre-cache on install
 const PRECACHE_URLS = [
   OFFLINE_URL,
   "icon/icon-192.png",
@@ -11,164 +11,210 @@ const PRECACHE_URLS = [
   "icon/icon-maskable-192.png",
   "icon/icon-maskable-512.png",
   "site.webmanifest",
- ].map(url => new URL(url, self.registration.scope).href);
+].map(url => new URL(url, self.registration.scope).href);
 
-// ── Install: pre-cache known static assets ───────────────────────────────────
-self.addEventListener("install", (event) => {
+// Install
+self.addEventListener("install", event => {
   event.waitUntil(
-    caches
-      .open(CACHE_NAME)
-      .then((cache) =>
-        Promise.allSettled(PRECACHE_URLS.map((url) => cache.add(url)))
+    caches.open(CACHE_NAME).then(cache =>
+      Promise.allSettled(
+        PRECACHE_URLS.map(url => cache.add(url))
       )
-    // Do NOT call skipWaiting() here — the app calls it via postMessage
-    // so it can reload the page at the same time (prevents half-loaded state).
+    )
   );
 });
 
-// ── Activate: delete old caches and claim all open pages ─────────────────────
-self.addEventListener("activate", (event) => {
+// Activate and remove outdated app caches
+self.addEventListener("activate", event => {
   event.waitUntil(
-    caches
-      .keys()
-      .then((names) =>
+    caches.keys()
+      .then(names =>
         Promise.all(
-          names.map((name) => (name.startsWith(CACHE_PREFIX) && name !== CACHE_NAME ? caches.delete(name) : undefined))
+          names
+            .filter(name =>
+              name.startsWith(CACHE_PREFIX) &&
+              name !== CACHE_NAME
+            )
+            .map(name => caches.delete(name))
         )
       )
       .then(() => self.clients.claim())
   );
 });
 
-// ── Message: handle SKIP_WAITING from the app ─────────────────────────────────
-self.addEventListener("message", (event) => {
+// Handle application updates
+self.addEventListener("message", event => {
   if (event.data?.type === "SKIP_WAITING") {
     self.skipWaiting();
   }
 });
 
-// ── Helpers ───────────────────────────────────────────────────────────────────
-
+// Cache only known public application assets
 function isStaticAsset(url) {
-  // Vite hashed JS/CSS/images — safe to cache indefinitely
+  const scopePath = new URL(
+    self.registration.scope
+  ).pathname;
+
+  if (!url.pathname.startsWith(scopePath)) {
+    return false;
+  }
+
+  const relativePath = url.pathname.slice(
+    scopePath.length
+  );
+
   return (
-    url.pathname.match(/\.(js|css|png|jpg|jpeg|webp|svg|woff2?|ttf)$/) !== null
+    /^assets\/[^/]+-[A-Za-z0-9_-]{8,}\.(js|css|png|jpg|jpeg|webp|svg|woff2?|ttf)$/.test(relativePath) ||
+    /^icon\/[^/]+\.(png|svg)$/.test(relativePath) ||
+    relativePath === "site.webmanifest" ||
+    relativePath === "offline.html"
   );
 }
 
+// Convex API and authentication requests
 function isConvexApi(url) {
-  return url.hostname.endsWith("convex.cloud");
+  return (
+    url.hostname === "convex.cloud" ||
+    url.hostname.endsWith(".convex.cloud") ||
+    url.hostname === "convex.site" ||
+    url.hostname.endsWith(".convex.site")
+  );
 }
 
 function isAuthRequest(url) {
   return (
-    url.pathname.startsWith("/auth") ||
-    url.hostname.endsWith("hercules-auth.com") ||
-    url.hostname.endsWith("hercules.app")
+    /(^|\/)(auth|oauth|api)(\/|$)/i.test(url.pathname) ||
+    url.searchParams.has("code") ||
+    url.searchParams.has("token") ||
+    url.searchParams.has("access_token") ||
+    url.searchParams.has("refresh_token")
   );
 }
 
-// ── Fetch strategy ────────────────────────────────────────────────────────────
-self.addEventListener("fetch", (event) => {
-  if (event.request.method !== "GET") return;
+// Fetch strategy
+self.addEventListener("fetch", event => {
+  const request = event.request;
+
+  if (request.method !== "GET") return;
 
   let url;
+
   try {
-    url = new URL(event.request.url);
+    url = new URL(request.url);
   } catch {
     return;
   }
 
-  // Never touch auth requests — they set cookies that must not be cached
-  if (isAuthRequest(url)) return;
+  // Never cache external requests
+  if (url.origin !== self.location.origin) return;
 
-  // Convex WebSocket/HTTP API — always network only, never cache
+  // Never cache authentication or database requests
   if (isConvexApi(url)) return;
+  if (isAuthRequest(url)) return;
+  if (request.headers.has("Authorization")) return;
 
-  // ── Navigation (HTML page loads) ─────────────────────────────────────────
-  // Try network first. On failure, serve the offline page.
-  // Never cache "/" — Vite embeds changing hashed asset URLs in it.
-  if (event.request.mode === "navigate") {
+  // HTML navigation: network first
+  if (request.mode === "navigate") {
     event.respondWith(
-      fetch(event.request).catch(() =>
-        caches
-          .match(OFFLINE_URL)
-          .then((cached) => cached ?? new Response("Offline", { status: 503 }))
+      fetch(request).catch(() =>
+        caches.open(CACHE_NAME)
+          .then(cache => cache.match(OFFLINE_URL))
+          .then(cached =>
+            cached ?? new Response("Offline", {
+              status: 503
+            })
+          )
       )
     );
+
     return;
   }
 
-  // ── Vite static assets (hashed JS/CSS/images) ────────────────────────────
-  // Cache-first: once a hashed asset is cached it never changes.
-  if (isStaticAsset(url) && url.origin === self.location.origin) {
+  // Only cache known public application assets
+  if (isStaticAsset(url)) {
     event.respondWith(
-      caches.match(event.request).then((cached) => {
-        if (cached) return cached;
-        return fetch(event.request).then((response) => {
-          if (response.ok) {
-            const clone = response.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone));
-          }
-          return response;
-        });
-      })
-    );
-    return;
-  }
+      caches.open(CACHE_NAME).then(async cache => {
+        const cached = await cache.match(request);
 
-  // ── Everything else (same-origin, non-hashed) ────────────────────────────
-  // Network-first, update cache on success, fall back to cache when offline.
-  event.respondWith(
-    fetch(event.request)
-      .then((response) => {
-        if (response.ok) {
-          const clone = response.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone));
+        if (cached) return cached;
+
+        const response = await fetch(request);
+
+        if (
+          response.ok &&
+          !/no-store|private/i.test(
+            response.headers.get("Cache-Control") || ""
+          )
+        ) {
+          try {
+            await cache.put(request, response.clone());
+          } catch {
+            // A cache failure must not stop the app.
+          }
         }
+
         return response;
       })
-      .catch(() => caches.match(event.request))
-  );
+    );
+  }
+
+  // All other requests use the normal network.
 });
 
-// ── Background sync: replay queued mutations when back online ────────────────
-self.addEventListener("sync", (event) => {
+// Background synchronization
+self.addEventListener("sync", event => {
   if (event.tag === "bbv-sync") {
-    // Convex handles its own reconnection and replay via WebSocket.
-    // This sync event just notifies open windows to re-establish their
-    // Convex connection in case the foreground client missed the online event.
     event.waitUntil(
-      self.clients.matchAll({ type: "window" }).then((clients) => {
-        clients.forEach((client) =>
-          client.postMessage({ type: "BBV_SYNC_NOW" })
-        );
-      })
+      self.clients.matchAll({ type: "window" })
+        .then(clients => {
+          clients.forEach(client =>
+            client.postMessage({
+              type: "BBV_SYNC_NOW"
+            })
+          );
+        })
     );
   }
 });
 
-// ── Push notifications ────────────────────────────────────────────────────────
-self.addEventListener("push", (event) => {
+// Push notifications
+self.addEventListener("push", event => {
   const data = event.data?.json() ?? {};
+
   event.waitUntil(
-    clients.matchAll({ type: "window", includeUncontrolled: true }).then((list) => {
-      if (!list.some((c) => c.focused)) {
-        return self.registration.showNotification(data.title, data.options);
+    self.clients.matchAll({
+      type: "window",
+      includeUncontrolled: true
+    }).then(list => {
+      if (!list.some(client => client.focused)) {
+        return self.registration.showNotification(
+          data.title,
+          data.options
+        );
       }
     })
   );
 });
 
-// ── Notification click: focus or open the app ─────────────────────────────────
-self.addEventListener("notificationclick", (event) => {
+// Notification click
+self.addEventListener("notificationclick", event => {
   event.notification.close();
+
   event.waitUntil(
-    clients.matchAll({ type: "window" }).then((list) => {
+    self.clients.matchAll({
+      type: "window"
+    }).then(list => {
       for (const client of list) {
-        if ("focus" in client) return client.focus();
+        if ("focus" in client) {
+          return client.focus();
+        }
       }
-      if (clients.openWindow) return clients.openWindow("/");
+
+      if (self.clients.openWindow) {
+        return self.clients.openWindow(
+          self.registration.scope
+        );
+      }
     })
   );
 });

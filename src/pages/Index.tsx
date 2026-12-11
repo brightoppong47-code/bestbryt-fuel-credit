@@ -4,7 +4,7 @@ import { Authenticated, Unauthenticated, AuthLoading } from "convex/react";
 import { Skeleton } from "@/components/ui/skeleton.tsx";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card.tsx";
 import { Button } from "@/components/ui/button.tsx";
-import { SignInButton } from "@/components/ui/signin.tsx";
+import { PasswordSignIn } from "@/components/PasswordSignIn";
 import {
   Fuel, Users, AlertTriangle, TrendingUp, ChevronRight,
   Clock, Banknote,
@@ -225,7 +225,7 @@ export default function Index() {
           <div className="text-center space-y-4">
             <h1 className="text-2xl font-bold">BESTBRYT VENTURES</h1>
             <p className="text-muted-foreground">Sign in to access the fuel credit dashboard</p>
-            <SignInButton />
+            <PasswordSignIn />
           </div>
         </div>
       </Unauthenticated>
