@@ -1,3 +1,4 @@
+import { asPasswordUser } from "./testAuth.helper";
 import { it, expect, vi, afterEach } from "vitest";
 import { convexTest } from "convex-test";
 import schema from "./schema";
@@ -13,7 +14,7 @@ async function fixture() {
     const driverId=await ctx.db.insert("drivers",{fullName:"Test customer",phone:"000",address:"Test",vehicleType:"Taxi",vehiclePlate:"TEST",gpsLatitude:0,gpsLongitude:0,branchId,accountNumber:"T1",sequenceNumber:1,isActive:true,registeredBy:owner});
     return {driverId};
   });
-  return {t,ids,owner:t.withIdentity({tokenIdentifier:"test|owner"}),staff:t.withIdentity({tokenIdentifier:"test|staff"})};
+  return {t,ids,owner:(await asPasswordUser(t, "test|owner")),staff:(await asPasswordUser(t, "test|staff"))};
 }
 
 afterEach(() => vi.useRealTimers());

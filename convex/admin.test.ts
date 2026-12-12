@@ -1,3 +1,4 @@
+import { asPasswordUser } from "./testAuth.helper";
 import { it, expect } from "vitest";
 import { convexTest } from "convex-test";
 import schema from "./schema";
@@ -15,7 +16,7 @@ async function fixture() {
     const paymentId=await ctx.db.insert("payments",{transactionId,driverId,amountGhs:200,recordedAt:"2099-01-01T01:00:00.000Z",recordedBy:owner});
     return {driverId,transactionId,paymentId};
   });
-  return {t,ids,owner:t.withIdentity({tokenIdentifier:"test|owner"}),staff:t.withIdentity({tokenIdentifier:"test|staff"})};
+  return {t,ids,owner:(await asPasswordUser(t, "test|owner")),staff:(await asPasswordUser(t, "test|staff"))};
 }
 it("rejects agent corrections and direct deletion",async()=>{
   const {t,ids,staff}=await fixture();

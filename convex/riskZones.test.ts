@@ -1,3 +1,4 @@
+import { asPasswordUser } from "./testAuth.helper";
 import {it,expect} from "vitest";
 import {convexTest} from "convex-test";
 import schema from "./schema";
@@ -20,7 +21,7 @@ async function fixture(){
   const other=await ctx.db.insert("users",{role:"risk_manager",branchIds:[branches[2]],tokenIdentifier:"zone|other"});
   return {owner,branches,drivers,transactions,risk,staff,other};
  });
- return {t,ids,risk:t.withIdentity({tokenIdentifier:"zone|risk"}),admin:t.withIdentity({tokenIdentifier:"zone|admin"}),staff:t.withIdentity({tokenIdentifier:"zone|staff"}),other:t.withIdentity({tokenIdentifier:"zone|other"})};
+ return {t,ids,risk:(await asPasswordUser(t, "zone|risk")),admin:(await asPasswordUser(t, "zone|admin")),staff:(await asPasswordUser(t, "zone|staff")),other:(await asPasswordUser(t, "zone|other"))};
 }
 it("risk manager sees all 3+ day overdue customers across the assigned zone only",async()=>{
  const {t,ids,risk,staff}=await fixture();

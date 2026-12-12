@@ -1,3 +1,4 @@
+import { asPasswordUser } from "./testAuth.helper";
 import { describe, expect, it } from "vitest";
 import { convexTest } from "convex-test";
 import schema from "./schema";
@@ -27,22 +28,22 @@ async function setup() {
 describe("customer purchases report", () => {
   it("includes both boundary dates, counts bills once and returns recorded amounts", async () => {
     const { t, ids, args } = await setup();
-    const bills = await t.withIdentity({ tokenIdentifier: "owner" }).query(api.exports.customerPurchases, { ...args, branchId: ids.a });
+    const bills = await (await asPasswordUser(t, "owner")).query(api.exports.customerPurchases, { ...args, branchId: ids.a });
     expect(bills).toHaveLength(2);
     expect(bills.find(b => b.status === "pending")).toMatchObject({ fuelGhs: 100, interestGhs: 5, upfrontInterestGhs: 5, repaymentsGhs: 30, recordedPenaltyGhs: 10, recordedBalanceGhs: 80 });
     expect(bills.find(b => b.status === "paid")?.recordedBalanceGhs).toBe(0);
   });
   it("enforces branch scope with and without a requested branch", async () => {
     const { t, ids, args } = await setup();
-    const staff = t.withIdentity({ tokenIdentifier: "staff" });
+    const staff = (await asPasswordUser(t, "staff"));
     expect(await staff.query(api.exports.customerPurchases, args)).toHaveLength(2);
     await expect(staff.query(api.exports.customerPurchases, { ...args, branchId: ids.b })).rejects.toThrow("assigned branch");
-    expect(await t.withIdentity({ tokenIdentifier: "unassigned" }).query(api.exports.customerPurchases, args)).toEqual([]);
-    expect(await t.withIdentity({ tokenIdentifier: "owner" }).query(api.exports.customerPurchases, args)).toHaveLength(3);
+    expect(await (await asPasswordUser(t, "unassigned")).query(api.exports.customerPurchases, args)).toEqual([]);
+    expect(await (await asPasswordUser(t, "owner")).query(api.exports.customerPurchases, args)).toHaveLength(3);
     await expect(t.query(api.exports.customerPurchases, args)).rejects.toThrow("authenticated");
   });
   it("rejects reversed ranges and impossible calendar dates", async () => {
-    const { t, args } = await setup(); const client = t.withIdentity({ tokenIdentifier: "owner" });
+    const { t, args } = await setup(); const client = (await asPasswordUser(t, "owner"));
     await expect(client.query(api.exports.customerPurchases, { ...args, fromDate: "2026-11-01" })).rejects.toThrow("valid date range");
     await expect(client.query(api.exports.customerPurchases, { ...args, fromDate: "2026-02-30" })).rejects.toThrow("valid date range");
   });

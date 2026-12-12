@@ -7,6 +7,11 @@ export default defineSchema({
   users: defineTable({
     tokenIdentifier: v.string(),
     loginMethod: v.optional(v.literal("password")),
+    accountDisabled: v.optional(v.boolean()),
+    accountDisabledAt: v.optional(v.number()),
+    accountDisabledBy: v.optional(v.id("users")),
+    credentialsUpdatedAt: v.optional(v.number()),
+
     image: v.optional(v.string()),
     emailVerificationTime: v.optional(v.number()),
     phone: v.optional(v.string()),
@@ -29,6 +34,23 @@ export default defineSchema({
     .index("phone", ["phone"])
     .index("by_token", ["tokenIdentifier"])
     .index("by_role", ["role"]),
+
+  account_management_logs: defineTable({
+    userId: v.id("users"),
+    performedBy: v.id("users"),
+    action: v.union(
+      v.literal("email_changed"),
+      v.literal("password_reset"),
+      v.literal("account_disabled"),
+      v.literal("account_reactivated")
+    ),
+    previousEmail: v.optional(v.string()),
+    newEmail: v.optional(v.string()),
+    reason: v.optional(v.string()),
+    createdAt: v.number(),
+  })
+    .index("by_user", ["userId"])
+    .index("by_date", ["createdAt"]),
 
   complaints: defineTable({
     driverId: v.id("drivers"), branchId: v.id("branches"),

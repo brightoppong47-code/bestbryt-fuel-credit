@@ -10,8 +10,7 @@ import { paginationOptsValidator } from "convex/server";
 export const generateUploadUrl = mutation({
   args: {},
   handler: async (ctx) => {
-    const identity = await ctx.auth.getUserIdentity();
-    if (!identity) throw new ConvexError({ code: "UNAUTHENTICATED", message: "Not authenticated" });
+    await requireOperationalStaff(ctx);
     return await ctx.storage.generateUploadUrl();
   },
 });

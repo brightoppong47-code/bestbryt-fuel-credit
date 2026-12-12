@@ -1,3 +1,4 @@
+import { asPasswordUser } from "./testAuth.helper";
 import { expect, it } from "vitest";
 import { convexTest } from "convex-test";
 import schema from "./schema";
@@ -20,9 +21,9 @@ it("staff sees own handovers only; owner sees branch-wide handovers", async () =
     return { branchId };
   });
   const args = { branchId: ids.branchId, date: "2026-10-20" };
-  const a = await t.withIdentity({ tokenIdentifier: "test|a" }).query(api.collectionReconciliation.dailyCollections, args);
-  const b = await t.withIdentity({ tokenIdentifier: "test|b" }).query(api.collectionReconciliation.dailyCollections, args);
-  const owner = await t.withIdentity({ tokenIdentifier: "test|owner" }).query(api.collectionReconciliation.dailyCollections, args);
+  const a = await (await asPasswordUser(t, "test|a")).query(api.collectionReconciliation.dailyCollections, args);
+  const b = await (await asPasswordUser(t, "test|b")).query(api.collectionReconciliation.dailyCollections, args);
+  const owner = await (await asPasswordUser(t, "test|owner")).query(api.collectionReconciliation.dailyCollections, args);
   expect(a.handovers.map(h => h.amountGhs)).toEqual([30]);
   expect(b.handovers.map(h => h.amountGhs)).toEqual([70]);
   expect(owner.handovers.map(h => h.amountGhs).sort()).toEqual([30, 70]);

@@ -1,3 +1,4 @@
+import { asPasswordUser } from "./testAuth.helper";
 
 import { expect, it } from "vitest";
 import { convexTest } from "convex-test";
@@ -79,15 +80,9 @@ async function fixture() {
   return {
     t,
     ids,
-    owner: t.withIdentity({
-      tokenIdentifier: "test|owner",
-    }),
-    staff: t.withIdentity({
-      tokenIdentifier: "test|staff",
-    }),
-    risk: t.withIdentity({
-      tokenIdentifier: "test|risk",
-    }),
+    owner: (await asPasswordUser(t, "test|owner")),
+    staff: (await asPasswordUser(t, "test|staff")),
+    risk: (await asPasswordUser(t, "test|risk")),
   };
 }
 

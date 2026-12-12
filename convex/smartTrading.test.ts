@@ -1,3 +1,4 @@
+import { asPasswordUser } from "./testAuth.helper";
 import { afterEach, expect, it, vi } from "vitest";
 import { convexTest } from "convex-test";
 import schema from "./schema";
@@ -16,7 +17,7 @@ async function fixture() {
   });
   const args = { ...ids, ghanaCardNumber: "TEST-CARD-001", fullName: "Private Name", phone: "0244000000", address: "Private address", vehiclePlate: "REAL-123", vehicleType: "Taxi", gpsLatitude: 5, gpsLongitude: -1 };
   const { other, ...registration } = args;
-  return { t, ids, registration, owner: t.withIdentity({ tokenIdentifier: "test|owner" }), staff: t.withIdentity({ tokenIdentifier: "test|staff" }) };
+  return { t, ids, registration, owner: (await asPasswordUser(t, "test|owner")), staff: (await asPasswordUser(t, "test|staff")) };
 }
 it("atomically saves a request and unique alias without issuing fuel or changing balances", async () => {
   const { t, owner, registration, ids } = await fixture();

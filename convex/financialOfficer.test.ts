@@ -1,3 +1,4 @@
+import { asPasswordUser } from "./testAuth.helper";
 import { expect, it } from "vitest";
 import { convexTest } from "convex-test";
 import schema from "./schema";
@@ -21,7 +22,7 @@ async function fixture(){
   }
   return {owner,a,b,officer,staff,data};
  });
- return {t,ids,finance:t.withIdentity({tokenIdentifier:"finance"}),owner:t.withIdentity({tokenIdentifier:"owner"}),staff:t.withIdentity({tokenIdentifier:"staff"})};
+ return {t,ids,finance:(await asPasswordUser(t, "finance")),owner:(await asPasswordUser(t, "owner")),staff:(await asPasswordUser(t, "staff"))};
 }
 it("grants all-branch finance reporting with separate received principal, interest and fuel totals",async()=>{
  const {finance,staff,ids}=await fixture();

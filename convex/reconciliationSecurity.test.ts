@@ -1,3 +1,4 @@
+import { asPasswordUser } from "./testAuth.helper";
 
 import { expect, it } from "vitest";
 import { convexTest } from "convex-test";
@@ -73,12 +74,8 @@ async function setup() {
   return {
     t,
     ids,
-    staff: t.withIdentity({
-      tokenIdentifier: "test9|staff",
-    }),
-    owner: t.withIdentity({
-      tokenIdentifier: "test9|owner",
-    }),
+    staff: (await asPasswordUser(t, "test9|staff")),
+    owner: (await asPasswordUser(t, "test9|owner")),
   };
 }
 

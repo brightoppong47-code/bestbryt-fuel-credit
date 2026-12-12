@@ -1,3 +1,4 @@
+import { asPasswordUser } from "./testAuth.helper";
 import { describe, it, expect } from "vitest";
 import { convexTest } from "convex-test";
 import schema from "./schema";
@@ -27,7 +28,7 @@ describe("collections accounting", () => {
       }
       return { branchId, other };
     });
-    const client = t.withIdentity({ tokenIdentifier: "test|owner" });
+    const client = (await asPasswordUser(t, "test|owner"));
     const report = await client.query(api.reports.collections, { fromDate: "2026-10-04", toDate: "2026-10-04", branchId: ids.branchId });
     expect(report.totals).toMatchObject({ principalGhs: 50, interestGhs: 0, penaltyGhs: 30, cashGhs: 80, reconstructedCount: 1 });
     const all = await client.query(api.reports.collections, { fromDate: "2026-10-01", toDate: "2026-10-04" });
@@ -43,7 +44,7 @@ describe("collections accounting", () => {
     const outside = await client.query(api.exports.collections, {fromDate:"2026-10-04",toDate:"2026-10-04",branchId:ids.branchId});
     expect(outside.branchCredits).toEqual([{branchId:ids.branchId,branch:"Main",creditsCount:0,creditsGhs:0}]);
     await t.run(async ctx=>ctx.db.insert("users",{role:"branch_secretary",branchId:ids.branchId,tokenIdentifier:"test|secretary"}));
-    const secretary=t.withIdentity({tokenIdentifier:"test|secretary"});
+    const secretary=(await asPasswordUser(t, "test|secretary"));
     const scoped=await secretary.query(api.exports.collections,{fromDate:"2026-10-01",toDate:"2026-10-04"});
     expect(scoped.branchCredits).toEqual([{branchId:ids.branchId,branch:"Main",creditsCount:1,creditsGhs:200}]);
     await expect(secretary.query(api.exports.collections,{fromDate:"2026-10-01",toDate:"2026-10-04",branchId:ids.other})).rejects.toThrow("assigned branch");
@@ -57,7 +58,7 @@ describe("collections accounting", () => {
       const driverId = await ctx.db.insert("drivers", { fullName: "Customer", phone: "0500000000", vehicleType: "Taxi", vehiclePlate: "TEST", address: "Ghana", gpsLatitude: 0, gpsLongitude: 0, branchId, accountNumber: "M001", sequenceNumber: 1, isActive: true, registeredBy: userId });
       return ctx.db.insert("transactions", { driverId, fuelAmountGhs: 200, interestGhs: 10, interestCollectedUpfront: false, totalOwedGhs: 210, issuedAt: new Date().toISOString(), dueAt: new Date(Date.now() + 86400000).toISOString(), status: "pending", penaltyGhs: 0, issuedBy: userId });
     });
-    const client = t.withIdentity({ tokenIdentifier: "test|owner" });
+    const client = (await asPasswordUser(t, "test|owner"));
     await client.mutation(api.transactions.recordPayment, { transactionId: txId, amountGhs: 150 });
     await expect(client.mutation(api.transactions.recordPayment, { transactionId: txId, amountGhs: 61 })).rejects.toThrow("Payment exceeds");
     await client.mutation(api.transactions.markPaid, { transactionId: txId });
