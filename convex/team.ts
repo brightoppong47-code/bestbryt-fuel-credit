@@ -171,6 +171,8 @@ export const report = query({
       customersCreated: args.branchId ? null : customers.length,
       loginCount: args.branchId ? null : logins.filter(e => e.kind === "password_login").length,
       editsRecorded: args.branchId ? null : logins.filter(e => e.kind === "transaction_adjusted" || (e.kind === "record_corrected" && e.details?.includes('"table":"transactions"'))).length,
+      bulkDeletionOperations: args.branchId ? null : logins.filter(e => e.kind === "bulk_deleted").length,
+      otherDeletionOperations: args.branchId ? null : logins.filter(e => e.kind === "record_deleted" && !e.details?.includes('"table":"transactions"')).length,
       deletionsRecorded: args.branchId ? null : logins.filter(e => e.kind === "record_deleted" && e.details?.includes('"table":"transactions"')).length,
     };
   },
