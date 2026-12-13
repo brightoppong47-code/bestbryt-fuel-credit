@@ -9,8 +9,8 @@
  */
 
 import type * as accountAdmin from "../accountAdmin.js";
+import type * as accountSecurity from "../accountSecurity.js";
 import type * as admin from "../admin.js";
-import type * as adminMigration from "../adminMigration.js";
 import type * as appSettings from "../appSettings.js";
 import type * as auth from "../auth.js";
 import type * as backups from "../backups.js";
@@ -30,16 +30,21 @@ import type * as lib_messageDraft from "../lib/messageDraft.js";
 import type * as lib_mnotifySms from "../lib/mnotifySms.js";
 import type * as lib_paymentAllocation from "../lib/paymentAllocation.js";
 import type * as lib_penaltyDays from "../lib/penaltyDays.js";
+import type * as lib_teamActivity from "../lib/teamActivity.js";
 import type * as lib_traderJourney from "../lib/traderJourney.js";
 import type * as lib_tradingQueue from "../lib/tradingQueue.js";
 import type * as messaging from "../messaging.js";
 import type * as messaging_internal from "../messaging_internal.js";
+import type * as passwordRecovery from "../passwordRecovery.js";
 import type * as passwordReset from "../passwordReset.js";
 import type * as penalties from "../penalties.js";
 import type * as reconciliationQueue from "../reconciliationQueue.js";
 import type * as reports from "../reports.js";
+import type * as securePassword from "../securePassword.js";
 import type * as smartTrading from "../smartTrading.js";
-import type * as staffMigration from "../staffMigration.js";
+import type * as staffCredentials from "../staffCredentials.js";
+import type * as staffPasswordReset from "../staffPasswordReset.js";
+import type * as team from "../team.js";
 import type * as transactionAdjustments from "../transactionAdjustments.js";
 import type * as transactions from "../transactions.js";
 import type * as users from "../users.js";
@@ -52,8 +57,8 @@ import type {
 
 declare const fullApi: ApiFromModules<{
   accountAdmin: typeof accountAdmin;
+  accountSecurity: typeof accountSecurity;
   admin: typeof admin;
-  adminMigration: typeof adminMigration;
   appSettings: typeof appSettings;
   auth: typeof auth;
   backups: typeof backups;
@@ -73,16 +78,21 @@ declare const fullApi: ApiFromModules<{
   "lib/mnotifySms": typeof lib_mnotifySms;
   "lib/paymentAllocation": typeof lib_paymentAllocation;
   "lib/penaltyDays": typeof lib_penaltyDays;
+  "lib/teamActivity": typeof lib_teamActivity;
   "lib/traderJourney": typeof lib_traderJourney;
   "lib/tradingQueue": typeof lib_tradingQueue;
   messaging: typeof messaging;
   messaging_internal: typeof messaging_internal;
+  passwordRecovery: typeof passwordRecovery;
   passwordReset: typeof passwordReset;
   penalties: typeof penalties;
   reconciliationQueue: typeof reconciliationQueue;
   reports: typeof reports;
+  securePassword: typeof securePassword;
   smartTrading: typeof smartTrading;
-  staffMigration: typeof staffMigration;
+  staffCredentials: typeof staffCredentials;
+  staffPasswordReset: typeof staffPasswordReset;
+  team: typeof team;
   transactionAdjustments: typeof transactionAdjustments;
   transactions: typeof transactions;
   users: typeof users;

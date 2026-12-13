@@ -12,7 +12,7 @@ import {
 
 import { internal } from "./_generated/api";
 import { requireOwner } from "./helpers";
-import { revokeUserCredentials } from "./accountSecurity";
+import { revokeUserCredentials, nextCredentialVersion } from "./accountSecurity";
 import { v, ConvexError } from "convex/values";
 
 // Verify administrator access and email availability.
@@ -248,6 +248,9 @@ export const setAccountStatus = mutation({
 
     await ctx.db.patch(user._id, {
       accountDisabled: args.disabled,
+      // An earlier heartbeat cannot establish presence after sessions are revoked.
+      lastObservedAt: undefined,
+      credentialsUpdatedAt: nextCredentialVersion(user.credentialsUpdatedAt),
 
       accountDisabledAt:
         args.disabled ? now : undefined,

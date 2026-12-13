@@ -9,7 +9,7 @@ import { internal } from "./_generated/api";
 import { ConvexError, v } from "convex/values";
 import { Scrypt } from "lucia";
 import { requireOwner } from "./helpers";
-import { revokeUserCredentials } from "./accountSecurity";
+import { revokeUserCredentials, nextCredentialVersion } from "./accountSecurity";
 
 export const authorizeReset = internalQuery({
   args: {
@@ -219,7 +219,7 @@ export const applyReset = internalMutation({
     const now = Date.now();
 
     await ctx.db.patch(user._id, {
-      credentialsUpdatedAt: now,
+      credentialsUpdatedAt: nextCredentialVersion(user.credentialsUpdatedAt),
     });
 
     // Record the administrator's activity.

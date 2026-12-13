@@ -2,6 +2,7 @@ import { v, ConvexError } from "convex/values";
 import { paginationOptsValidator } from "convex/server";
 import { mutation, query } from "./_generated/server";
 import { requireRiskManagerOrOwner, assertDriverAccess, assertBranchAccess, canAccessBranch, assignedBranchIds } from "./helpers";
+import { recordTeamActivity } from "./lib/teamActivity";
 
 export const create = mutation({
  args:{driverId:v.id("drivers"), category:v.union(v.literal("vehicle_fault"),v.literal("other")),description:v.string()},
@@ -10,7 +11,9 @@ export const create = mutation({
   const driver=await assertDriverAccess(ctx,user,args.driverId);
   const description=args.description.trim();
   if(!description || description.length>4000) throw new ConvexError({message:"Enter complaint details (up to 4,000 characters)",code:"BAD_REQUEST"});
-  return await ctx.db.insert("complaints",{driverId:driver._id,branchId:driver.branchId,category:args.category,description,status:"open",reportedBy:user._id,createdAt:new Date().toISOString()});
+  const id = await ctx.db.insert("complaints",{driverId:driver._id,branchId:driver.branchId,category:args.category,description,status:"open",reportedBy:user._id,createdAt:new Date().toISOString()});
+  await recordTeamActivity(ctx, {actorId:user._id, branchId:driver.branchId, driverId:driver._id, kind:"complaint_registered", description:"Complaint registered", sourceKey:`complaint:${id}`});
+  return id;
  }
 });
 export const list = query({
@@ -48,5 +51,6 @@ export const resolve = mutation({
   const resolution=args.resolution.trim();
   if(!resolution || resolution.length>4000) throw new ConvexError({message:"Enter resolution notes (up to 4,000 characters)",code:"BAD_REQUEST"});
   await ctx.db.patch("complaints",complaint._id,{status:"resolved",resolution,resolvedAt:new Date().toISOString(),resolvedBy:user._id});
+  await recordTeamActivity(ctx, {actorId:user._id, branchId:complaint.branchId, driverId:complaint.driverId, kind:"complaint_resolved", description:"Complaint resolved", sourceKey:`complaint-resolved:${complaint._id}`});
  }
 });

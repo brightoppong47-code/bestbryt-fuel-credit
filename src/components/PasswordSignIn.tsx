@@ -62,7 +62,7 @@ export function PasswordSignIn() {
             changeMode("verify");
 
             setMessage(
-              "Check your email for your password recovery code."
+              "If this account is eligible for recovery, a code will be sent to its email address."
             );
           } else if (mode === "verify") {
             if (newPassword.length < 12) {

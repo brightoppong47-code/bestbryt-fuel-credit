@@ -16,6 +16,7 @@ import ReportsPage from "./pages/reports/page.tsx";
 import ReconciliationPage from "./pages/reconciliation/page.tsx";
 import CollectionHandoverPage from "./pages/handovers/page.tsx";
 import SettingsPage from "./pages/settings/page.tsx";
+import TeamPage from "./pages/team/page.tsx";
 import RiskManagerPage from "./pages/risk/page.tsx";
 import MessagesPage from "./pages/messages/page.tsx";
 import EodPage from "./pages/eod/page.tsx";
@@ -41,6 +42,7 @@ export default function App() {
             <Route path="/reconciliation" element={<ReconciliationPage />} />
             <Route path="/handovers" element={<CollectionHandoverPage />} />
             <Route path="/settings" element={<SettingsPage />} />
+            <Route path="/team" element={<TeamPage />} />
             <Route path="/risk" element={<RiskManagerPage />} />
             <Route path="/messages" element={<MessagesPage />} />
             <Route path="/eod" element={<EodPage />} />

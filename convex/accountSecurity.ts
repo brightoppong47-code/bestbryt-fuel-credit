@@ -4,7 +4,8 @@ import type { Id } from "./_generated/dataModel";
 
 export async function revokeUserCredentials(
   ctx: MutationCtx,
-  userId: Id<"users">
+  userId: Id<"users">,
+  exceptSessionId?: Id<"authSessions">
 ) {
   const accounts = await ctx.db
     .query("authAccounts")
@@ -17,7 +18,7 @@ export async function revokeUserCredentials(
   let revokedTokens = 0;
   let revokedSessions = 0;
 
-  // Remove outstanding verification and recovery codes.
+  // Remove all outstanding verification codes.
 
   for (const account of accounts) {
     const codes = await ctx.db
@@ -33,7 +34,7 @@ export async function revokeUserCredentials(
     }
   }
 
-  // Locate all authentication sessions for this user.
+  // Locate all authentication sessions.
 
   const sessions = await ctx.db
     .query("authSessions")
@@ -44,7 +45,11 @@ export async function revokeUserCredentials(
 
   for (const session of sessions) {
 
-    // Remove all refresh tokens belonging to the session.
+    // Preserve only the explicitly selected session.
+
+    if (session._id === exceptSessionId) {
+      continue;
+    }
 
     const tokens = await ctx.db
       .query("authRefreshTokens")
@@ -58,8 +63,6 @@ export async function revokeUserCredentials(
       revokedTokens++;
     }
 
-    // Remove the authentication session.
-
     await ctx.db.delete(session._id);
     revokedSessions++;
   }
@@ -69,4 +72,15 @@ export async function revokeUserCredentials(
     revokedTokens,
     revokedSessions,
   };
+}
+
+// Generate a strictly increasing credential version.
+
+export function nextCredentialVersion(
+  previous?: number
+): number {
+  return Math.max(
+    Date.now(),
+    (previous ?? 0) + 1
+  );
 }

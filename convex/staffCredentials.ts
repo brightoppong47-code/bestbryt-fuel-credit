@@ -2,7 +2,7 @@
 import { mutation } from "./_generated/server";
 import { ConvexError, v } from "convex/values";
 import { requireOwner } from "./helpers";
-import { revokeUserCredentials } from "./accountSecurity";
+import { revokeUserCredentials, nextCredentialVersion } from "./accountSecurity";
 
 export const changeEmail = mutation({
   args: {
@@ -153,7 +153,7 @@ export const changeEmail = mutation({
     await ctx.db.patch(user._id, {
       email,
       emailVerificationTime: undefined,
-      credentialsUpdatedAt: Date.now(),
+      credentialsUpdatedAt: nextCredentialVersion(user.credentialsUpdatedAt),
     });
 
     // Record the administrator's action.

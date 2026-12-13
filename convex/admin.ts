@@ -5,6 +5,7 @@
 import { mutation, query } from "./_generated/server";
 import { v, ConvexError } from "convex/values";
 import { requireOwner } from "./helpers";
+import { recordTeamActivity } from "./lib/teamActivity";
 import type { MutationCtx } from "./_generated/server";
 import type { Id } from "./_generated/dataModel";
 import { paginationOptsValidator } from "convex/server";
@@ -69,7 +70,7 @@ export const listCorrectionEntries = query({
 export const correctEntry = mutation({
   args: { table: correctionTable, id: correctionId, expected: v.string(), changes: v.string() },
   handler: async (ctx,args) => {
-    await requireOwner(ctx);
+    const actor = await requireOwner(ctx);
     const id = ctx.db.normalizeId(args.table,args.id);
     if (!id) throw new Error("Invalid entry type");
     const record = await ctx.db.get(id);
@@ -102,6 +103,7 @@ export const correctEntry = mutation({
       if(matches.some(r=>r._id!==id)) throw new Error("An end-of-day report already exists for that branch and date");
     }
     await ctx.db.patch(id,patch as never);
+    await recordTeamActivity(ctx, { actorId: actor._id, kind: "record_corrected", description: `${args.table} record corrected`, details: JSON.stringify({ table: args.table, id: args.id, before: Object.fromEntries(Object.keys(patch).map(key => [key, (record as unknown as Record<string, unknown>)[key]])), after: patch }) });
     if(args.table==="transactions") await correctionBalance(ctx,id as Id<"transactions">);
     if(args.table==="payments" && "transactionId" in record) await correctionBalance(ctx,record.transactionId);
     return { saved:true };
@@ -111,12 +113,13 @@ export const correctEntry = mutation({
 export const deleteCorrectionEntry = mutation({
   args: { table: correctionTable, id: correctionId, expected:v.string() },
   handler: async(ctx,args) => {
-    await requireOwner(ctx);
+    const actor = await requireOwner(ctx);
     const id=ctx.db.normalizeId(args.table,args.id);
     if(!id) throw new Error("Invalid entry type");
     const record=await ctx.db.get(id);
     if(!record) throw new Error("Entry no longer exists");
     if(JSON.stringify(record)!==args.expected) throw new Error("This entry changed. Reopen it before deleting.");
+    await recordTeamActivity(ctx, { actorId: actor._id, kind: "record_deleted", description: `${args.table} record deleted`, details: JSON.stringify({ table: args.table, id: args.id, previous: record }) });
     if(args.table==="drivers") {
       const credits=await ctx.db.query("transactions").withIndex("by_driver",q=>q.eq("driverId",id as Id<"drivers">)).collect();
       const payments=await ctx.db.query("payments").withIndex("by_driver",q=>q.eq("driverId",id as Id<"drivers">)).collect();

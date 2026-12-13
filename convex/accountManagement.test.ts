@@ -182,7 +182,7 @@ it("blocks password recovery for disabled accounts", async () => {
         flow: "reset",
       },
     })
-  ).rejects.toThrow("Password recovery is unavailable");
+  ).resolves.toMatchObject({ tokens: null });
 
   await expect(
     t.action(api.auth.signIn, {

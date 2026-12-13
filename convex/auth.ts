@@ -19,6 +19,7 @@ import type {
 import {
   SecurePassword,
 } from "./securePassword";
+import { recordTeamActivity } from "./lib/teamActivity";
 
 export const {
   auth,
@@ -75,7 +76,7 @@ async beforeSessionCreation(rawCtx, { userId }) {
       // Only administrators can create
       // new staff accounts.
 
-      await requireOwner(ctx);
+      const creator = await requireOwner(ctx);
 
       const profile = args.profile;
 
@@ -176,6 +177,8 @@ async beforeSessionCreation(rawCtx, { userId }) {
           accountDisabled: false,
         }
       );
+
+      await recordTeamActivity(ctx, { actorId: creator._id, subjectUserId: userId, kind: "account_created", description: "Staff account created", sourceKey: `account-created:${userId}` });
 
       // Preserve existing invitation history.
 

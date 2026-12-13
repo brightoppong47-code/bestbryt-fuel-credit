@@ -1,6 +1,7 @@
 
 import { ConvexError, v } from "convex/values";
 import { mutation, query } from "./_generated/server";
+import { recordTeamActivity } from "./lib/teamActivity";
 import {
   getCurrentUser,
   findCurrentUser,
@@ -70,10 +71,15 @@ export const updateUserRole = mutation({
       args.branchIds
     );
 
+    const target = await ctx.db.get(args.userId);
+    if (!target) throw new ConvexError("User not found");
+    if (target.role === args.role && target.branchId === assignments.branchId && JSON.stringify(target.branchIds ?? []) === JSON.stringify(assignments.branchIds ?? [])) return;
+
     await ctx.db.patch(args.userId, {
       role: args.role,
       ...assignments,
     });
+    await recordTeamActivity(ctx, { actorId: user._id, subjectUserId: target._id, kind: "role_changed", description: "Role or branch assignment changed", details: JSON.stringify({ before: { role: target.role, branchId: target.branchId, branchIds: target.branchIds }, after: { role: args.role, ...assignments } }) });
   },
 });
 

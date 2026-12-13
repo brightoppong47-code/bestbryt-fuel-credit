@@ -1,6 +1,7 @@
 import { requireOperationalStaff } from "./helpers";
 import { isBranchStaff, assignedBranchIds, canAccessBranch, assertBranchAccess, assertDriverAccess } from "./helpers";
 import { ConvexError, v } from "convex/values";
+import { recordTeamActivity } from "./lib/teamActivity";
 import { mutation, query } from "./_generated/server";
 import {nextTradingCode,queueRequest} from "./lib/tradingQueue";
 
@@ -121,6 +122,7 @@ export const registerDriver = mutation({
       isActive: true,
       registeredBy: user._id,
     });
+    await recordTeamActivity(ctx, { actorId: user._id, branchId: args.branchId, driverId, kind: "customer_registered", description: "Customer registered", sourceKey: `customer:${driverId}` });
     if (requestedAmount !== undefined) {
       await queueRequest(ctx,driverId,tradingCode,args.branchId,args.vehicleType,requestedAmount,user._id);
     }
@@ -161,7 +163,12 @@ export const updateDriver = mutation({
       const branch = await ctx.db.get(updates.branchId);
       if (!branch) throw new ConvexError({ message: "Branch not found", code: "NOT_FOUND" });
     }
+    const before = await ctx.db.get(driverId);
+    if (!before) throw new ConvexError("Customer not found");
+    const changed = Object.fromEntries(Object.entries(updates).filter(([key, value]) => value !== undefined && (before as unknown as Record<string, unknown>)[key] !== value));
+    if (!Object.keys(changed).length) return;
     await ctx.db.patch(driverId, updates);
+    await recordTeamActivity(ctx, { actorId: user._id, branchId: before.branchId, driverId, kind: "customer_updated", description: "Customer information updated", details: JSON.stringify({ before: Object.fromEntries(Object.keys(changed).map(key => [key, (before as unknown as Record<string, unknown>)[key]])), after: changed }) });
   },
 });
 

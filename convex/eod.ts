@@ -2,6 +2,7 @@ import { assertBranchAccess, canAccessBranch } from "./helpers";
 import { ConvexError, v } from "convex/values";
 import { mutation, query } from "./_generated/server";
 import { getCurrentUser } from "./helpers";
+import { recordTeamActivity } from "./lib/teamActivity";
 
 /**
  * Compute today's stats for a given branch, based on the local date string
@@ -160,7 +161,7 @@ export const submitEodReport = mutation({
       });
     }
 
-    await ctx.db.insert("eod_reports", {
+    const reportId = await ctx.db.insert("eod_reports", {
       branchId: args.branchId,
       submittedBy: user._id,
       reportDate: args.reportDate,
@@ -174,6 +175,7 @@ export const submitEodReport = mutation({
       penaltiesCollectedGhs: args.penaltiesCollectedGhs,
       notes: args.notes,
     });
+    await recordTeamActivity(ctx, { actorId:user._id, branchId:args.branchId, kind:"eod_submitted", description:"End-of-day report submitted", sourceKey:`eod:${reportId}` });
   },
 });
 

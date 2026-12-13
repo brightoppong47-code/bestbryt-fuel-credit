@@ -5,18 +5,18 @@ import {
 
 import {
   retrieveAccount,
-  modifyAccountCredentials,
-  invalidateSessions,
   signInViaProvider,
 } from "@convex-dev/auth/server";
 
 import { Scrypt } from "lucia";
 import { PasswordReset } from "./passwordReset";
+import { internal } from "./_generated/api";
+import type { Id } from "./_generated/dataModel";
 
 export const SecurePassword = ConvexCredentials({
   id: "password",
 
-  authorize: async (params, ctx) => {
+  authorize: async (params, ctx): Promise<{ userId: Id<"users">; sessionId?: Id<"authSessions"> } | null> => {
     const flow = params.flow;
 
     const email = String(
@@ -33,12 +33,8 @@ export const SecurePassword = ConvexCredentials({
       );
     }
 
-    if (
-      !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)
-    ) {
-      throw new Error(
-        "Enter a valid email address."
-      );
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      throw new Error("Enter a valid email address.");
     }
 
     // Normal password sign-in.
@@ -48,21 +44,16 @@ export const SecurePassword = ConvexCredentials({
         typeof params.password !== "string" ||
         !params.password
       ) {
-        throw new Error(
-          "Enter your password."
-        );
+        throw new Error("Enter your password.");
       }
 
-      const retrieved = await retrieveAccount(
-        ctx,
-        {
-          provider: "password",
-          account: {
-            id: email,
-            secret: params.password,
-          },
-        }
-      );
+      const retrieved = await retrieveAccount(ctx, {
+        provider: "password",
+        account: {
+          id: email,
+          secret: params.password,
+        },
+      });
 
       if (
         !retrieved ||
@@ -73,35 +64,51 @@ export const SecurePassword = ConvexCredentials({
         );
       }
 
-      return {
+      const credentialVersion = retrieved.user.credentialsUpdatedAt;
+      if (credentialVersion !== undefined && typeof credentialVersion !== "number") throw new Error("Invalid account credentials.");
+      const sessionId: Id<"authSessions"> = await ctx.runMutation(internal.passwordRecovery.createVerifiedPasswordSession, {
         userId: retrieved.user._id,
-      };
+        accountId: retrieved.account._id,
+        email,
+        expectedCredentialsUpdatedAt: credentialVersion,
+      });
+      return { userId: retrieved.user._id, sessionId };
     }
 
-    // Locate the account for password recovery.
+    // Locate the existing account.
 
-    const retrieved = await retrieveAccount(
-      ctx,
-      {
+    let retrieved;
+    try {
+      retrieved = await retrieveAccount(ctx, {
         provider: "password",
-        account: {
-          id: email,
-        },
-      }
-    );
+        account: { id: email },
+      });
+    } catch (error) {
+      // Make a recovery request for an unknown address indistinguishable
+      // from a request for an eligible account. Do not hide infrastructure errors.
+      if (flow === "reset" && error instanceof Error && error.message === "InvalidAccountId") return null;
+      throw error;
+    }
 
     if (
       !retrieved ||
       retrieved.user.accountDisabled === true
     ) {
+      if (flow === "reset") return null;
       throw new Error(
         "Password recovery is unavailable. Contact your administrator."
       );
     }
 
-    // Request a password recovery code.
+    // Send a password recovery code.
 
     if (flow === "reset") {
+      const allowed = await ctx.runMutation(internal.passwordRecovery.claimRecoveryRequest, {
+        userId: retrieved.user._id,
+        accountId: retrieved.account._id,
+        email,
+      });
+      if (!allowed) return null;
       return await signInViaProvider(
         ctx,
         PasswordReset,
@@ -115,7 +122,7 @@ export const SecurePassword = ConvexCredentials({
       );
     }
 
-    // Validate the replacement password.
+    // Validate the new password.
 
     const newPassword = params.newPassword;
 
@@ -129,7 +136,32 @@ export const SecurePassword = ConvexCredentials({
       );
     }
 
-    // Verify the password recovery code.
+    // Validate the credential version.
+
+    const credentialVersion =
+      retrieved.user.credentialsUpdatedAt;
+
+    if (
+      credentialVersion !== undefined &&
+      typeof credentialVersion !== "number"
+    ) {
+      throw new Error(
+        "Invalid account credentials. Contact your administrator."
+      );
+    }
+
+    const expectedCredentialsUpdatedAt =
+      typeof credentialVersion === "number"
+        ? credentialVersion
+        : undefined;
+
+    // Hash the replacement password.
+
+    const passwordHash = await new Scrypt().hash(
+      newPassword
+    );
+
+    // Verify the recovery code.
 
     const result = await signInViaProvider(
       ctx,
@@ -146,51 +178,20 @@ export const SecurePassword = ConvexCredentials({
       !result ||
       result.userId !== retrieved.user._id
     ) {
-      throw new Error(
-        "Invalid recovery code."
-      );
+      throw new Error("Invalid recovery code.");
     }
 
-    // Recheck account status before changing
-    // the existing password.
+    // Complete password recovery atomically.
 
-    const current = await retrieveAccount(
-      ctx,
+    await ctx.runMutation(
+      internal.passwordRecovery.completeRecovery,
       {
-        provider: "password",
-        account: {
-          id: email,
-        },
-      }
-    );
-
-    if (
-      !current ||
-      current.user.accountDisabled === true ||
-      current.account._id !== retrieved.account._id ||
-      current.user._id !== result.userId
-    ) {
-      throw new Error(
-        "Password recovery is unavailable."
-      );
-    }
-
-    await modifyAccountCredentials(
-      ctx,
-      {
-        provider: "password",
-        account: {
-          id: email,
-          secret: newPassword,
-        },
-      }
-    );
-
-    await invalidateSessions(
-      ctx,
-      {
-        userId: result.userId,
-        except: [result.sessionId],
+        userId: retrieved.user._id,
+        accountId: retrieved.account._id,
+        sessionId: result.sessionId,
+        expectedEmail: email,
+        expectedCredentialsUpdatedAt,
+        passwordHash,
       }
     );
 
@@ -200,8 +201,7 @@ export const SecurePassword = ConvexCredentials({
     };
   },
 
-  // Preserve compatibility with existing
-  // Convex Auth password hashes.
+  // Preserve compatibility with existing passwords.
 
   crypto: {
     async hashSecret(password) {
@@ -220,4 +220,3 @@ export const SecurePassword = ConvexCredentials({
     PasswordReset,
   ],
 });
-

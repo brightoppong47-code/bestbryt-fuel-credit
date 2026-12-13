@@ -10,6 +10,7 @@ import { api } from "@/convex/_generated/api.js";
 import { Skeleton } from "@/components/ui/skeleton.tsx";
 import { useAuthActions } from "@convex-dev/auth/react";
 import { PasswordSignIn } from "@/components/PasswordSignIn";
+import { SessionGate } from "./SessionGate.tsx";
 import { useAppAppearance } from "@/hooks/use-app-appearance.ts";
 import {
   LayoutDashboard,
@@ -25,8 +26,10 @@ import {
   MessageSquare,
   ShieldCheck,
   HandCoins,
+  UserCog,
 } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { useMutation } from "convex/react";
 import { cn } from "@/lib/utils.ts";
 
 type Role =
@@ -116,6 +119,12 @@ const ALL_NAV_ITEMS: NavItem[] = [
     ],
   },
   {
+    to: "/team",
+    label: "Team Management",
+    icon: UserCog,
+    roles: ["owner"],
+  },
+  {
     to: "/settings",
     label: "Settings",
     icon: Settings,
@@ -189,8 +198,12 @@ function SidebarContent({
   onClose?: () => void;
 }) {
   const { signOut } = useAuthActions();
+  const recordLogout = useMutation(api.team.logout);
 
   const signout = async () => {
+    try {
+      await Promise.race([recordLogout({}), new Promise<void>(resolve => window.setTimeout(resolve, 1500))]);
+    } catch { /* sign-out must remain available */ }
     await signOut();
   };
 
@@ -329,8 +342,18 @@ function AppLayout() {
   );
 
   const { signOut } = useAuthActions();
+  const heartbeat = useMutation(api.team.heartbeat);
 
   const [mobileOpen, setMobileOpen] = useState(false);
+
+  useEffect(() => {
+    if (!currentUser?._id) return;
+    const beat = () => { if (document.visibilityState === "visible") void heartbeat({}).catch(() => {}); };
+    beat();
+    const timer = window.setInterval(beat, 150_000);
+    document.addEventListener("visibilitychange", beat);
+    return () => { window.clearInterval(timer); document.removeEventListener("visibilitychange", beat); };
+  }, [currentUser?._id, heartbeat]);
 
   const { settings } = useAppAppearance();
 
@@ -547,7 +570,7 @@ export default function AuthenticatedLayout() {
       </Unauthenticated>
 
       <Authenticated>
-        <AppLayout />
+        <SessionGate><AppLayout /></SessionGate>
       </Authenticated>
 
     </>

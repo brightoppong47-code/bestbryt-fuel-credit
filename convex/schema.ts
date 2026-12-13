@@ -11,6 +11,8 @@ export default defineSchema({
     accountDisabledAt: v.optional(v.number()),
     accountDisabledBy: v.optional(v.id("users")),
     credentialsUpdatedAt: v.optional(v.number()),
+    lastObservedAt: v.optional(v.number()),
+    lastPasswordLoginAt: v.optional(v.number()),
 
     image: v.optional(v.string()),
     emailVerificationTime: v.optional(v.number()),
@@ -35,6 +37,22 @@ export default defineSchema({
     .index("by_token", ["tokenIdentifier"])
     .index("by_role", ["role"]),
 
+  team_activity: defineTable({
+    actorId: v.id("users"),
+    branchId: v.optional(v.id("branches")),
+    occurredAt: v.number(),
+    kind: v.string(),
+    description: v.string(),
+    sourceKey: v.optional(v.string()),
+    subjectUserId: v.optional(v.id("users")),
+    driverId: v.optional(v.id("drivers")),
+    transactionId: v.optional(v.id("transactions")),
+    amountGhs: v.optional(v.number()),
+    details: v.optional(v.string()),
+  }).index("by_actor_time", ["actorId", "occurredAt"])
+    .index("by_time", ["occurredAt"])
+    .index("by_source", ["sourceKey"]),
+
   account_management_logs: defineTable({
     userId: v.id("users"),
     performedBy: v.id("users"),
@@ -51,6 +69,13 @@ export default defineSchema({
   })
     .index("by_user", ["userId"])
     .index("by_date", ["createdAt"]),
+
+  password_recovery_limits: defineTable({
+    userId: v.id("users"),
+    windowStartedAt: v.number(),
+    lastRequestedAt: v.number(),
+    count: v.number(),
+  }).index("by_user", ["userId"]),
 
   complaints: defineTable({
     driverId: v.id("drivers"), branchId: v.id("branches"),
@@ -128,7 +153,8 @@ export default defineSchema({
     .index("by_name", ["fullName"])
     .index("by_account_number", ["accountNumber"])
     .index("by_smart_trading_code", ["smartTradingCode"])
-    .index("by_branch", ["branchId"]),
+    .index("by_branch", ["branchId"])
+    .index("by_registrar", ["registeredBy"]),
 
   smart_trading_connection: defineTable({
     key: v.string(), requestUrl: v.string(), bridgeSecret: v.string(), sitesToken: v.string(),
@@ -169,6 +195,7 @@ export default defineSchema({
     // Restore may allocate a new local ID; the external trading credit keeps its original ID.
     tradingSourceCreditId: v.optional(v.id("transactions")),
     driverId: v.id("drivers"),
+    issuedBranchId: v.optional(v.id("branches")),
     // Amounts
     fuelAmountGhs: v.number(),
     interestGhs: v.number(),
@@ -207,7 +234,8 @@ export default defineSchema({
   })
     .index("by_driver", ["driverId"])
     .index("by_status", ["status"])
-    .index("by_issued_at", ["issuedAt"]),
+    .index("by_issued_at", ["issuedAt"])
+    .index("by_issuer_date", ["issuedBy", "issuedAt"]),
 
   // Append-only record of owner corrections; do not edit payment receipts.
   transaction_adjustments: defineTable({
@@ -245,7 +273,8 @@ export default defineSchema({
     reconciledAt: v.optional(v.string()),
   })
     .index("by_transaction", ["transactionId"])
-    .index("by_driver", ["driverId"]),
+    .index("by_driver", ["driverId"])
+    .index("by_recorder_date", ["recordedBy", "recordedAt"]),
 
   // Separate movement of staff-held money to the business. A handover is NOT a customer payment.
   collection_handovers: defineTable({

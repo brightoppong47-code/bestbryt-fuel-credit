@@ -4,6 +4,7 @@ import { ConvexError, v } from "convex/values";
 import { mutation, query } from "./_generated/server";
 import { requireFinance } from "./helpers";
 import { adjustedBalance } from "./lib/adjustedBalance";
+import { recordTeamActivity } from "./lib/teamActivity";
 
 const round = (n: number) => Math.round(n * 100) / 100;
 
@@ -39,12 +40,13 @@ export const adjust = mutation({
     }
 
     await ctx.db.patch(tx._id, { [field]: next });
-    await ctx.db.insert("transaction_adjustments", {
+    const adjustmentId = await ctx.db.insert("transaction_adjustments", {
       transactionId: tx._id, driverId: tx.driverId, component: args.component,
       deltaGhs: round(args.deltaGhs), previousAdjustmentTotalGhs: old,
       newAdjustmentTotalGhs: next, reason, actorId: owner._id, ...auditIdentity(owner),
       createdAt: new Date().toISOString(),
     });
+    await recordTeamActivity(ctx, { actorId: owner._id, driverId: tx.driverId, transactionId: tx._id, branchId: tx.issuedBranchId, kind: "transaction_adjusted", description: "Transaction adjusted", amountGhs: args.deltaGhs, sourceKey: `adjustment:${adjustmentId}`, details: JSON.stringify({ component: args.component, before: old, after: next, reason }) });
     return { newAdjustmentTotalGhs: next };
   },
 });

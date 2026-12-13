@@ -38,6 +38,7 @@ import { AppearanceSettings } from "./_components/AppearanceSettings.tsx";
 import { BackupRestore } from "./_components/BackupRestore.tsx";
 import { DangerZone } from "./_components/DangerZone.tsx";
 import { SmartTradingSettings } from "./_components/SmartTradingSettings.tsx";
+import { AccountManagement } from "./_components/AccountManagement.tsx";
 import { cn } from "@/lib/utils.ts";
 
 class CorrectionsBoundary extends Component<{children: ReactNode}, {error: Error | null}> {
@@ -214,7 +215,7 @@ function BranchZonePicker({branches,selected,onChange}:{branches?:{_id:Id<"branc
 
 // ─── Assign Role (existing users) ────────────────────────────────────────────
 
-function AssignRoleDialog({
+export function AssignRoleDialog({
   userId, currentRole, currentBranchId, currentBranchIds, userName, open, onClose,
 }: {
   userId: Id<"users">; currentRole: Role; currentBranchIds?: Id<"branches">[]; currentBranchId?: Id<"branches">; userName: string; open: boolean; onClose: () => void;
@@ -297,7 +298,7 @@ function AssignRoleDialog({
 
 // ─── Create User (invite) ─────────────────────────────────────────────────────
 
-function CreateUserDialog({ open, onClose, initial }: { open: boolean; onClose: () => void; initial?: {email:string;name?:string;role:Role} }) {
+export function CreateUserDialog({ open, onClose, initial }: { open: boolean; onClose: () => void; initial?: {email:string;name?:string;role:Role} }) {
   const createUser=useAction(api.accountAdmin.createUser);
   const branches=useQuery(api.branches.listBranches);
   const settings=useQuery(api.appSettings.getAppSettings);
@@ -585,6 +586,8 @@ export default function SettingsPage() {
               )}
             </CardContent>
           </Card>
+
+          {isOwner && <AccountManagement />}
 
           {/* Role Legend */}
           <Card>
