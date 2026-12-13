@@ -21,7 +21,10 @@ jobs:
           node-version: "22"
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm test
+      - name: Run isolated automated tests
+        env:
+          VITE_CONVEX_URL: https://test.invalid
+        run: pnpm test
       - run: pnpm exec tsc --noEmit -p convex/tsconfig.json
       - name: Build development frontend
         env:
