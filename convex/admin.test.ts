@@ -52,3 +52,43 @@ it("rolls back overpayments and cascades credit deletion",async()=>{
   expect(await t.run(ctx=>ctx.db.get(ids.paymentId))).toBeNull();
   expect(await t.run(ctx=>ctx.db.get(ids.transactionId))).toBeNull();
 });
+
+
+it("audits bulk financial clearing with the authenticated administrator", async () => {
+  const {t, owner, staff}=await fixture();
+  await expect(staff.mutation(api.admin.clearTransactions, {})).rejects.toThrow();
+  expect(await t.run(ctx=>ctx.db.query("team_activity").collect())).toHaveLength(0);
+  expect(await owner.mutation(api.admin.clearTransactions, {})).toEqual({deleted:2});
+  const result=await t.run(async ctx=>({
+    events:await ctx.db.query("team_activity").collect(),
+    owner:await ctx.db.query("users").filter(q=>q.eq(q.field("role"),"owner")).first(),
+    credits:await ctx.db.query("transactions").collect(),
+    payments:await ctx.db.query("payments").collect(),
+  }));
+  expect(result.credits).toHaveLength(0);
+  expect(result.payments).toHaveLength(0);
+  expect(result.events).toHaveLength(1);
+  expect(result.events[0]).toMatchObject({actorId:result.owner?._id,kind:"bulk_deleted"});
+  expect(JSON.parse(result.events[0].details!)).toEqual({transactions:1,payments:1});
+});
+it("audits customer deletion and linked record counts", async () => {
+  const {t, ids, owner}=await fixture();
+  expect(await owner.mutation(api.admin.deleteDriver,{driverId:ids.driverId})).toEqual({deleted:3});
+  const events=await t.run(ctx=>ctx.db.query("team_activity").collect());
+  expect(events).toHaveLength(1);
+  expect(events[0]).toMatchObject({kind:"record_deleted",driverId:ids.driverId});
+  expect(JSON.parse(events[0].details!)).toEqual({table:"drivers",id:ids.driverId,transactions:1,payments:1});
+});
+it("records bulk clearing events even for empty tables", async () => {
+  const {t, owner}=await fixture();
+  expect(await owner.mutation(api.admin.clearEodReports,{})).toEqual({deleted:0});
+  expect(await owner.mutation(api.admin.clearMessageLogs,{})).toEqual({deleted:0});
+  expect(await owner.mutation(api.admin.clearAllData,{})).toEqual({deleted:3});
+  const events=await t.run(ctx=>ctx.db.query("team_activity").collect());
+  expect(events).toHaveLength(3);
+  expect(events.every(e=>e.kind==="bulk_deleted")).toBe(true);
+  expect(events.map(e=>JSON.parse(e.details!))).toEqual(expect.arrayContaining([
+    {table:"eod_reports",count:0},{table:"message_logs",count:0},
+    {transactions:1,payments:1,drivers:1,eodReports:0,messageLogs:0}
+  ]));
+});
