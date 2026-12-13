@@ -165,11 +165,12 @@ export const getDataSummary = query({
 export const clearTransactions = mutation({
   args: {},
   handler: async (ctx): Promise<{ deleted: number }> => {
-    await requireOwner(ctx);
+    const actor = await requireOwner(ctx);
     const txs = await ctx.db.query("transactions").collect();
     const pmts = await ctx.db.query("payments").collect();
     for (const p of pmts) await ctx.db.delete(p._id);
     for (const t of txs) await ctx.db.delete(t._id);
+    await recordTeamActivity(ctx, { actorId: actor._id, kind: "bulk_deleted", description: "Transactions and payments cleared", details: JSON.stringify({ transactions: txs.length, payments: pmts.length }) });
     return { deleted: txs.length + pmts.length };
   },
 });
@@ -178,9 +179,10 @@ export const clearTransactions = mutation({
 export const clearEodReports = mutation({
   args: {},
   handler: async (ctx): Promise<{ deleted: number }> => {
-    await requireOwner(ctx);
+    const actor = await requireOwner(ctx);
     const rows = await ctx.db.query("eod_reports").collect();
     for (const r of rows) await ctx.db.delete(r._id);
+    await recordTeamActivity(ctx, { actorId: actor._id, kind: "bulk_deleted", description: "eod_reports cleared", details: JSON.stringify({ table: "eod_reports", count: rows.length }) });
     return { deleted: rows.length };
   },
 });
@@ -189,9 +191,10 @@ export const clearEodReports = mutation({
 export const clearMessageLogs = mutation({
   args: {},
   handler: async (ctx): Promise<{ deleted: number }> => {
-    await requireOwner(ctx);
+    const actor = await requireOwner(ctx);
     const rows = await ctx.db.query("message_logs").collect();
     for (const r of rows) await ctx.db.delete(r._id);
+    await recordTeamActivity(ctx, { actorId: actor._id, kind: "bulk_deleted", description: "message_logs cleared", details: JSON.stringify({ table: "message_logs", count: rows.length }) });
     return { deleted: rows.length };
   },
 });
@@ -204,7 +207,7 @@ export const clearMessageLogs = mutation({
 export const clearAllData = mutation({
   args: {},
   handler: async (ctx): Promise<{ deleted: number }> => {
-    await requireOwner(ctx);
+    const actor = await requireOwner(ctx);
     const [txs, pmts, drivers, eod, msgs] = await Promise.all([
       ctx.db.query("transactions").collect(),
       ctx.db.query("payments").collect(),
@@ -215,6 +218,7 @@ export const clearAllData = mutation({
     for (const r of [...txs, ...pmts, ...drivers, ...eod, ...msgs]) {
       await ctx.db.delete(r._id);
     }
+    await recordTeamActivity(ctx, { actorId: actor._id, kind: "bulk_deleted", description: "Operational data cleared", details: JSON.stringify({ transactions: txs.length, payments: pmts.length, drivers: drivers.length, eodReports: eod.length, messageLogs: msgs.length }) });
     return { deleted: txs.length + pmts.length + drivers.length + eod.length + msgs.length };
   },
 });
@@ -226,7 +230,7 @@ export const clearAllData = mutation({
 export const deleteDriver = mutation({
   args: { driverId: v.id("drivers") },
   handler: async (ctx, args): Promise<{ deleted: number }> => {
-    await requireOwner(ctx);
+    const actor = await requireOwner(ctx);
 
     const driver = await ctx.db.get(args.driverId);
     if (!driver) throw new ConvexError({ message: "Customer not found", code: "NOT_FOUND" });
@@ -254,6 +258,7 @@ export const deleteDriver = mutation({
     // Delete the driver record itself (photo storage stays in Convex storage but is orphaned — acceptable)
     await ctx.db.delete(args.driverId);
 
+    await recordTeamActivity(ctx, { actorId: actor._id, kind: "record_deleted", description: "Customer and linked financial records deleted", branchId: driver.branchId, driverId: args.driverId, details: JSON.stringify({ table: "drivers", id: args.driverId, transactions: txs.length, payments: paymentCount }) });
     return { deleted: 1 + txs.length + paymentCount };
   },
 });
