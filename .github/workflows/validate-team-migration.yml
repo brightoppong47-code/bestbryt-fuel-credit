@@ -1,0 +1,29 @@
+name: Validate Team Management migration
+on:
+  push:
+    branches:
+      - migration/remove-hercules-auth
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  validate:
+    if: github.ref == 'refs/heads/migration/remove-hercules-auth'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm test
+      - run: pnpm exec tsc --noEmit -p convex/tsconfig.json
+      - name: Build development frontend
+        env:
+          VITE_CONVEX_URL: https://acoustic-meerkat-220.convex.cloud
+        run: pnpm build
