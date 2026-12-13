@@ -110,7 +110,7 @@ function Activity({ user, users, branches, branchNames }: { user: TeamUser; user
           const blob = await response.blob();
           const data = await new Promise<string>((resolve, reject) => { const reader = new FileReader(); reader.onerror = () => reject(new Error("Logo unavailable")); reader.onload = () => resolve(String(reader.result)); reader.readAsDataURL(blob); });
           pdf.addImage(data, blob.type.includes("png") ? "PNG" : "JPEG", 174, 9, 20, 20);
-        } catch { throw new Error("The business logo could not be loaded. Please try again."); }
+        } catch { /* Keep the report downloadable with its text letterhead. */ }
       }
       pdf.setFontSize(16); pdf.text("BESTBRYT Fuel Ventures", 14, 18); pdf.setFontSize(10); pdf.text(`Staff activity: ${user.name || user.email || "User"}`, 14, 27); pdf.text(`${ROLES[user.role]} - ${branchNames(user)}`, 14, 34); pdf.text(`Period: ${start} to ${end} (Ghana time)`, 14, 41); pdf.text(`Generated: ${dateTime(Date.now())}`, 14, 48);
       const selectedBranch = branches.find(b => b._id === branchId)?.name ?? "All branches";
