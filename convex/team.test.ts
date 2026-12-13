@@ -139,3 +139,17 @@ it("records a repayment and its actual authenticated actor atomically", async ()
   const noMatches = await admin.query(api.team.timeline, { userId: ids.staff, start: Date.now() + 1000, end: Date.now() + 2000, paginationOpts: { cursor: null, numItems: 10 } });
   expect(noMatches.page).toHaveLength(0);
 });
+
+it("reports individual and bulk deletion operations separately", async () => {
+  const { t, admin, ids } = await fixture();
+  const start = Date.now() - 60000;
+  await t.run(async ctx => {
+    await recordTeamActivity(ctx, { actorId: ids.owner, kind: "record_deleted", description: "Credit deleted", details: JSON.stringify({table:"transactions"}) });
+    await recordTeamActivity(ctx, { actorId: ids.owner, kind: "record_deleted", description: "Customer deleted", details: JSON.stringify({table:"drivers"}) });
+    await recordTeamActivity(ctx, { actorId: ids.owner, kind: "bulk_deleted", description: "Credits cleared", details: JSON.stringify({transactions:20,payments:30}) });
+  });
+  const range = {userId:ids.owner,start,end:Date.now()+60000};
+  expect(await admin.query(api.team.report,range)).toMatchObject({complete:true,deletionsRecorded:1,otherDeletionOperations:1,bulkDeletionOperations:1});
+  expect(await admin.query(api.team.report,{...range,branchId:ids.branch})).toMatchObject({complete:true,deletionsRecorded:null,otherDeletionOperations:null,bulkDeletionOperations:null});
+  expect(await admin.query(api.team.report,{...range,userId:ids.staff})).toMatchObject({complete:true,deletionsRecorded:0,otherDeletionOperations:0,bulkDeletionOperations:0});
+});
