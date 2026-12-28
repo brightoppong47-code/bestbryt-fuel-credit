@@ -2,6 +2,7 @@ import { auditIdentity } from "./helpers";
 import { requireOperationalStaff } from "./helpers";
 import {wakeTradingPayment} from "./lib/tradingQueue";
 import { ConvexError, v } from "convex/values";
+import { recordTeamActivity } from "./lib/teamActivity";
 import { mutation, query } from "./_generated/server";
 import { assertBranchAccess, requireFinance, requireStaff } from "./helpers";
 
@@ -67,11 +68,12 @@ export const reviewHandover = mutation({
     if (!args.note.trim()) throw new ConvexError({ code: "BAD_REQUEST", message: "Enter the verification evidence or discrepancy" });
     const now = new Date().toISOString();
     await ctx.db.patch("collection_handovers", args.handoverId, { status: args.decision, verifiedBy: owner._id, verifiedAt: now });
-    await ctx.db.insert("collection_reconciliation_events", {
+    const eventId = await ctx.db.insert("collection_reconciliation_events", {
       branchId: handover.branchId, handoverId: args.handoverId,
       action: args.decision === "verified" ? "verify" : "dispute",
       note: args.note.trim(), actorId: owner._id, ...auditIdentity(owner), occurredAt: now,
     });
+    await recordTeamActivity(ctx, { actorId:owner._id, branchId:handover.branchId, kind:"reconciliation", description:"Handover reconciliation decision", sourceKey:`reconciliation:${eventId}`, details:JSON.stringify({ decision:args.decision, reason:args.note.trim() }) });
   },
 });
 
@@ -94,11 +96,12 @@ export const reviewPayment = mutation({
     const now = new Date().toISOString();
     await ctx.db.patch("payments", args.paymentId, { reconciliationStatus: args.decision, reconciledBy: owner._id, reconciledAt: now });
     await wakeTradingPayment(ctx, payment.transactionId);
-    await ctx.db.insert("collection_reconciliation_events", {
+    const eventId = await ctx.db.insert("collection_reconciliation_events", {
       branchId: payment.branchId ?? driver.branchId, paymentId: args.paymentId,
       action: args.decision === "verified" ? "verify" : "dispute",
       note: args.note.trim(), actorId: owner._id, ...auditIdentity(owner), occurredAt: now,
     });
+    await recordTeamActivity(ctx, { actorId:owner._id, branchId:payment.branchId ?? driver.branchId, driverId:payment.driverId, transactionId:payment.transactionId, kind:"reconciliation", description:"Payment reconciliation decision", sourceKey:`reconciliation:${eventId}`, details:JSON.stringify({ decision:args.decision, reason:args.note.trim() }) });
   },
 });
 

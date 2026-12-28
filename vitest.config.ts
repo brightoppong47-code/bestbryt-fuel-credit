@@ -17,6 +17,8 @@ export default defineConfig({
   },
   test: {
     passWithNoTests: true,
+    // Keep the suite reliable on memory-constrained Windows and CI runners.
+    maxWorkers: 2,
     // Restore Vitest mocks before each test to reduce state leakage.
     restoreMocks: true,
     projects: [

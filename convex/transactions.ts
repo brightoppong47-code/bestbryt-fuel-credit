@@ -4,6 +4,7 @@ import { assignedBranchIds, canAccessBranch, isBranchStaff, assertDriverAccess, 
 import { penaltyDays, saturdayMondayPenaltyStart } from "./lib/penaltyDays";
 import { adjustedBalance } from "./lib/adjustedBalance";
 import { allocatePayment } from "./lib/paymentAllocation";
+import { recordTeamActivity } from "./lib/teamActivity";
 import { ConvexError, v } from "convex/values";
 import { internal } from "./_generated/api";
 import { mutation, query } from "./_generated/server";
@@ -105,6 +106,7 @@ export const issueCredit = mutation({
 
     const transactionId = await ctx.db.insert("transactions", {
       driverId: args.driverId,
+      issuedBranchId: driver.branchId,
       fuelAmountGhs: args.fuelAmountGhs,
       interestGhs,
       interestRatePercent,
@@ -117,6 +119,7 @@ export const issueCredit = mutation({
       notes: args.notes,
       issuedBy: user._id,
     });
+    await recordTeamActivity(ctx, { actorId: user._id, branchId: driver.branchId, driverId: driver._id, transactionId, amountGhs: args.fuelAmountGhs, kind: "fuel_issued", description: "Fuel credit issued", sourceKey: `credit:${transactionId}` });
     const latest = await ctx.db.query("smart_trading_requests")
       .withIndex("by_driver", q => q.eq("driverId", driver._id)).order("desc").first();
     let requestId = args.smartTradingRequestId;
@@ -184,6 +187,7 @@ export const markPaid = mutation({
         reconciliationStatus: "pending",
       });
       await ctx.db.patch(paymentId, { receiptNumber: `BBV-${paymentId}` });
+      await recordTeamActivity(ctx, { actorId: user._id, branchId: (await ctx.db.get(tx.driverId))?.branchId, driverId: tx.driverId, transactionId: tx._id, amountGhs: remaining, kind: "payment_recorded", description: "Repayment recorded", sourceKey: `payment:${paymentId}` });
     }
 
     await ctx.db.patch(args.transactionId, {
@@ -255,6 +259,7 @@ export const recordPayment = mutation({
       reconciliationStatus: "pending",
     });
     await ctx.db.patch(paymentId, { receiptNumber: `BBV-${paymentId}` });
+    await recordTeamActivity(ctx, { actorId: user._id, branchId: (await ctx.db.get(tx.driverId))?.branchId, driverId: tx.driverId, transactionId: tx._id, amountGhs: paymentAmount, kind: "payment_recorded", description: "Repayment recorded", sourceKey: `payment:${paymentId}` });
 
     // Update the transaction
     await ctx.db.patch(args.transactionId, {

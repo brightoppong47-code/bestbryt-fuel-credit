@@ -1,8 +1,9 @@
 name: Deploy Convex backend
 on:
-  push:
-    branches: [main]
-    paths: ["convex/**", "convex.json", "package.json", "pnpm-lock.yaml", ".github/workflows/backend.yml"]
+  workflow_call:
+    secrets:
+      CONVEX_DEPLOY_KEY:
+        required: true
   workflow_dispatch:
 permissions:
   contents: read
@@ -11,6 +12,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   deploy:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -23,6 +25,11 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm test
+      - name: Verify production deployment target
+        env:
+          CONVEX_DEPLOY_KEY: ${{ secrets.CONVEX_DEPLOY_KEY }}
+        run: |
+          node --input-type=module -e 'if (!(process.env.CONVEX_DEPLOY_KEY || "").startsWith("prod:blissful-hawk-149|")) throw new Error("Production deployment target mismatch")'
       - name: Deploy production backend
         env:
           CONVEX_DEPLOY_KEY: ${{ secrets.CONVEX_DEPLOY_KEY }}

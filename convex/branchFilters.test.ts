@@ -1,3 +1,4 @@
+import { asPasswordUser } from "./testAuth.helper";
 import { it, expect } from "vitest";
 import { convexTest } from "convex-test";
 import schema from "./schema";
@@ -23,7 +24,7 @@ async function fixture() {
     await ctx.db.insert("transactions",{...txFields,driverId:driver2});
     return {driverId,transactionId,paymentId,branchId,branch2};
   });
-  return {t,ids,owner:t.withIdentity({tokenIdentifier:"test|owner"}),staff:t.withIdentity({tokenIdentifier:"test|staff"})};
+  return {t,ids,owner:(await asPasswordUser(t, "test|owner")),staff:(await asPasswordUser(t, "test|staff"))};
 }
 it("filters both lists before pagination and combines search/status",async()=>{
  const {owner,ids}=await fixture();
@@ -37,7 +38,7 @@ it("filters both lists before pagination and combines search/status",async()=>{
 });
 it("prevents a branch secretary selecting another branch",async()=>{
  const {t,ids}=await fixture();
- const secretary=t.withIdentity({tokenIdentifier:"test|secretary"});
+ const secretary=(await asPasswordUser(t, "test|secretary"));
  const paginationOpts={numItems:20,cursor:null};
  expect((await secretary.query(api.drivers.listDrivers,{branchId:ids.branch2,paginationOpts})).page).toEqual([]);
  expect((await secretary.query(api.transactions.listTransactions,{branchId:ids.branch2,paginationOpts})).page).toEqual([]);

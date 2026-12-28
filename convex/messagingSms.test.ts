@@ -1,3 +1,4 @@
+import { asPasswordUser } from "./testAuth.helper";
 import { afterEach, expect, it, vi } from "vitest";
 vi.mock("twilio", () => ({ default: vi.fn() }));
 import { convexTest } from "convex-test";
@@ -21,12 +22,12 @@ async function setup() {
     return { driverId };
   });
   const customer = { fullName: "Test Customer", accountNumber: "A001" };
-  const balance = await t.withIdentity({ tokenIdentifier: "owner" }).query(api.transactions.getDriverBalance, { driverId: ids.driverId });
+  const balance = await (await asPasswordUser(t, "owner")).query(api.transactions.getDriverBalance, { driverId: ids.driverId });
   const args = { driverId: ids.driverId, kind: "balance" as const, expectedBody: buildMessageDraft(customer, "balance", "", balance.totalOwed)!, expectedPhone: "0241234567", requestId: "mock-request-000000001" };
   return { t, fetcher, args, customer };
 }
 it("submits once per request and audits provider ID without confirming delivery", async () => {
-  const { t, fetcher, args } = await setup(); const client = t.withIdentity({ tokenIdentifier: "owner" });
+  const { t, fetcher, args } = await setup(); const client = (await asPasswordUser(t, "owner"));
   expect(await client.action(api.messaging.sendCustomerSms, args)).toMatchObject({ success: true, status: "submitted" });
   expect(await client.action(api.messaging.sendCustomerSms, args)).toMatchObject({ success: true, status: "submitted" });
   expect(fetcher).toHaveBeenCalledTimes(1);
@@ -36,13 +37,13 @@ it("submits once per request and audits provider ID without confirming delivery"
 it("rejects cross-branch, unauthenticated, staff announcements and stale previews before sending", async () => {
   const { t, fetcher, args, customer } = await setup();
   await expect(t.action(api.messaging.sendCustomerSms, args)).rejects.toThrow();
-  await expect(t.withIdentity({ tokenIdentifier: "other-staff" }).action(api.messaging.sendCustomerSms, args)).rejects.toThrow();
-  await expect(t.withIdentity({ tokenIdentifier: "staff" }).action(api.messaging.sendCustomerSms, { ...args, kind: "general", generalMessage: "Test", expectedBody: buildMessageDraft(customer, "general", "Test")! })).rejects.toThrow("Only admin");
-  await expect(t.withIdentity({ tokenIdentifier: "owner" }).action(api.messaging.sendCustomerSms, { ...args, expectedBody: "Wrong balance" })).rejects.toThrow("changed");
+  await expect((await asPasswordUser(t, "other-staff")).action(api.messaging.sendCustomerSms, args)).rejects.toThrow();
+  await expect((await asPasswordUser(t, "staff")).action(api.messaging.sendCustomerSms, { ...args, kind: "general", generalMessage: "Test", expectedBody: buildMessageDraft(customer, "general", "Test")! })).rejects.toThrow("Only admin");
+  await expect((await asPasswordUser(t, "owner")).action(api.messaging.sendCustomerSms, { ...args, expectedBody: "Wrong balance" })).rejects.toThrow("changed");
   expect(fetcher).not.toHaveBeenCalled();
 });
 it("does not retry an unknown provider outcome", async () => {
-  const { t, fetcher, args } = await setup(); fetcher.mockRejectedValue(new Error("Test timeout")); const client = t.withIdentity({ tokenIdentifier: "owner" });
+  const { t, fetcher, args } = await setup(); fetcher.mockRejectedValue(new Error("Test timeout")); const client = (await asPasswordUser(t, "owner"));
   expect((await client.action(api.messaging.sendCustomerSms, args)).status).toBe("unknown");
   expect((await client.action(api.messaging.sendCustomerSms, args)).status).toBe("unknown");
   expect(fetcher).toHaveBeenCalledTimes(1);

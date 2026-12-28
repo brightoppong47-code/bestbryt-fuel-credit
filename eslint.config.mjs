@@ -1,6 +1,6 @@
+
 import convexPlugin from "@convex-dev/eslint-plugin";
 import js from "@eslint/js";
-import herculesPlugin from "@usehercules/eslint-plugin";
 import reactHooks from "eslint-plugin-react-hooks";
 import reactRefresh from "eslint-plugin-react-refresh";
 import { globalIgnores } from "eslint/config";
@@ -10,36 +10,49 @@ import { defineConfig } from "eslint/config";
 
 export default defineConfig([
   globalIgnores(["dist", "**/_generated/*"]),
+
   {
     files: ["**/*.{ts,tsx}"],
+
     extends: [
       js.configs.recommended,
       tseslint.configs.recommended,
       reactHooks.configs.flat["recommended-latest"],
       reactRefresh.configs.vite,
       convexPlugin.configs.recommended,
-      herculesPlugin.configs.recommended,
     ],
+
     rules: {
       "@typescript-eslint/ban-ts-comment": [
         "error",
-        { "ts-ignore": true, "ts-expect-error": true, "ts-nocheck": true },
+        {
+          "ts-ignore": true,
+          "ts-expect-error": true,
+          "ts-nocheck": true,
+        },
       ],
+
       "@typescript-eslint/no-unused-vars": "off",
+
       "prefer-const": "off",
+
       "react-refresh/only-export-components": [
         "warn",
-        { allowConstantExport: true },
+        {
+          allowConstantExport: true,
+        },
       ],
     },
+
     languageOptions: {
       ecmaVersion: 2020,
       globals: globals.browser,
     },
   },
+
   {
-    // shadcn/ui components co-export their cva variant helpers by design.
     files: ["src/components/ui/**"],
+
     rules: {
       "react-refresh/only-export-components": "off",
     },

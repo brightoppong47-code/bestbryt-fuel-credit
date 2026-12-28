@@ -1,3 +1,4 @@
+import { asPasswordUser } from "./testAuth.helper";
 import { it, expect } from "vitest";
 import { convexTest } from "convex-test";
 import schema from "./schema";
@@ -15,7 +16,7 @@ async function fixture() {
     const payment = await ctx.db.insert("payments", { driverId: driver, transactionId: tx, amountGhs: 50, recordedBy: owner, recordedAt: "2099-01-01" });
     return { owner, branch, driver, tx, payment };
   });
-  return { t, ids, owner: t.withIdentity({ tokenIdentifier: "owner" }), staff: t.withIdentity({ tokenIdentifier: "staff" }) };
+  return { t, ids, owner: (await asPasswordUser(t, "owner")), staff: (await asPasswordUser(t, "staff")) };
 }
 it("allows only the owner to back up and restore", async () => {
   const { t, owner, staff } = await fixture();

@@ -12,21 +12,21 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout isolated testing branch
+      - name: Checkout authentication migration branch
         uses: actions/checkout@v4
         with:
-          ref: security/payment-reconciliation-audit-2026-10
+          ref: migration/remove-hercules-auth
           persist-credentials: false
 
       - name: Install pnpm
         uses: pnpm/action-setup@v4
         with:
-          version: 10
+          version: 10.30.0
 
       - name: Install Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: '22'
+          node-version: '24'
           cache: pnpm
 
       - name: Install dependencies
@@ -39,12 +39,9 @@ jobs:
         env:
           VITE_BASE_PATH: /bestbryt-fuel-credit-test/
           VITE_CONVEX_URL: https://acoustic-meerkat-220.convex.cloud
-          VITE_HERCULES_OIDC_AUTHORITY: ${{ secrets.VITE_HERCULES_OIDC_AUTHORITY }}
-          VITE_HERCULES_OIDC_CLIENT_ID: ${{ secrets.VITE_HERCULES_OIDC_CLIENT_ID }}
-          VITE_HERCULES_WEBSITE_ID: 01M0CT57Y07T916YEXC6GKE4QR
+
         run: |
-          test -n "$VITE_HERCULES_OIDC_AUTHORITY"
-          test -n "$VITE_HERCULES_OIDC_CLIENT_ID"
+          test -n "$VITE_CONVEX_URL"
           pnpm build
           cp dist/index.html dist/404.html
           touch dist/.nojekyll
@@ -52,6 +49,7 @@ jobs:
       - name: Publish to testing repository only
         env:
           TEST_TOKEN: ${{ secrets.BESTBRYT_TEST_REPO_TOKEN }}
+
         run: |
           test -n "$TEST_TOKEN"
           cd dist

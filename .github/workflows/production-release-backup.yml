@@ -1,0 +1,62 @@
+name: Verify approved production release backup
+on:
+  push:
+    branches: [feature/admin-settings-users-branches]
+    paths: [".github/workflows/production-release-backup.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: convex-production-backup
+  cancel-in-progress: false
+jobs:
+  backup:
+    if: github.ref == 'refs/heads/feature/admin-settings-users-branches' || github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.30.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Verify production deployment target
+        env:
+          CONVEX_DEPLOY_KEY: ${{ secrets.CONVEX_DEPLOY_KEY }}
+        run: |
+          node --input-type=module -e '
+            const key = process.env.CONVEX_DEPLOY_KEY || "";
+            if (!key.startsWith("prod:blissful-hawk-149|")) throw new Error("Production key is missing or targets another deployment");
+            console.log("Verified production deployment target: blissful-hawk-149");
+          '
+      - name: Create fresh cloud backup including stored files
+        env:
+          CONVEX_DEPLOY_KEY: ${{ secrets.CONVEX_DEPLOY_KEY }}
+        run: pnpm exec convex export --prod --include-file-storage --path "$RUNNER_TEMP/fuel-release-backup.zip"
+      - name: Verify backup archive without exposing business data
+        shell: python
+        run: |
+          import os, zipfile, json
+          path = os.path.join(os.environ["RUNNER_TEMP"], "fuel-release-backup.zip")
+          with zipfile.ZipFile(path) as archive:
+              if archive.testzip() is not None:
+                  raise RuntimeError("Backup archive failed integrity verification")
+              names = set(archive.namelist())
+              required = {"users/documents.jsonl", "branches/documents.jsonl", "drivers/documents.jsonl", "transactions/documents.jsonl", "payments/documents.jsonl"}
+              if not required.issubset(names):
+                  raise RuntimeError("Backup is missing required business tables")
+              for name in required:
+                  with archive.open(name) as rows:
+                      for line in rows:
+                          if line.strip():
+                              record = json.loads(line)
+                              if "_id" not in record:
+                                  raise RuntimeError("Backup document is missing its preserved ID")
+              if not archive.read("users/documents.jsonl").strip():
+                  raise RuntimeError("Production user backup is empty")
+          print("Verified backup integrity, required business tables and preserved record IDs.")
+          print("The private backup stays in Convex; its downloaded copy is temporary and is not uploaded as a GitHub artifact.")
