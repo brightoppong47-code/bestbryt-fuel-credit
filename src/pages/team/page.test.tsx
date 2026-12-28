@@ -5,7 +5,7 @@ import { beforeEach, expect, it, vi } from "vitest";
 import TeamPage from "./page";
 
 const mocks = vi.hoisted(() => ({ role: "owner", mutation: vi.fn(), save: vi.fn(), table: vi.fn(), query: vi.fn() }));
-vi.mock("@/pages/settings/page.tsx", () => ({ AssignRoleDialog: () => null, CreateUserDialog: () => null }));
+vi.mock("@/pages/settings/_components/TeamDialogs.tsx", () => ({ AssignRoleDialog: () => null, CreateUserDialog: () => null }));
 vi.mock("@/pages/settings/_components/AccountManagement.tsx", () => ({ ManageAccount: () => null }));
 vi.mock("convex/react", () => ({
   useMutation: () => mocks.mutation,
@@ -72,4 +72,15 @@ it("exports staff financial and deletion summaries even if the logo fails", asyn
       ["Bulk clearing operations (not record count)","3"]
     ]));
   } finally { vi.unstubAllGlobals(); }
+});
+
+it("embeds user management without a second page heading", () => {
+  render(<MemoryRouter><TeamPage embedded/></MemoryRouter>);
+  expect(screen.getByRole("heading", {name:"Users",level:2})).toBeInTheDocument();
+  expect(screen.queryByRole("heading", {name:"Team Management"})).not.toBeInTheDocument();
+});
+it("explains when no users match a search", () => {
+  render(<MemoryRouter><TeamPage embedded/></MemoryRouter>);
+  fireEvent.change(screen.getByLabelText("Search users"),{target:{value:"No such member"}});
+  expect(screen.getByRole("status")).toHaveTextContent("No users match these filters");
 });

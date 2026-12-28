@@ -1,0 +1,27 @@
+# Admin Settings: Users and Branches
+
+This interface update builds on migration/remove-hercules-auth at 89ad9e931f54e70bd87ac6d047a6af801d59f846. It must be reviewed with that branch's account-management and team-activity backend before release.
+
+## Result
+
+Settings defaults to Users while preserving existing ?tab=team links. Users embeds the existing team directory with search, roles, assigned branches, account controls, activity reports and audit history. Branches has its own persistent ?tab=branches section for search, status filtering, add, edit, and explicit confirmation of status changes. Tabs wrap on small screens.
+
+Shared user dialogs live in TeamDialogs to avoid a circular dependency between Settings and Team. The /team route remains available. User activity selection remounts when selecting a different person. Search has a no-results message. Non-admin users cannot mount these private directories.
+
+Branch codes and numbering sequences cannot be edited through this interface. Assignment counts derive from user assignments and explicitly exclude all-branch roles. They include suspended assigned accounts. Marking a branch inactive does not suspend users or delete records. Existing backend rules remain authoritative.
+
+## Validation status
+
+Commands, builds, automated tests, workflow dispatches and deployments were not run, as requested. Source and API contracts were reviewed through GitHub. Automated regression cases were added for Settings routing and access, embedded Users, empty search, and branch filtering, editing, creation, confirmation and errors. Passing tests and runtime/mobile browser verification remain required before release.
+
+## Review checklist
+
+- Confirm existing /settings?tab=team opens Users and /settings?tab=branches opens Branches after refresh.
+- Check all visible Users actions with the migration branch's existing security protections.
+- Confirm non-admin sessions cannot read private team data or edit branch state.
+- Verify account status changes still require a reason and retain history.
+- Test long names and email addresses at phone width.
+- Confirm branch edits retain code, sequence and existing financial relationships.
+- Verify inactive branch assignment handling and existing staff access.
+- Run the prepared regression tests and TypeScript/build checks only when command execution is authorised.
+- Do not merge this directly to main or publish before the authentication migration and interface review are complete.
