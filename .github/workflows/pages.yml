@@ -11,10 +11,11 @@ permissions:
 
 concurrency:
   group: pages
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   build:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
 
     steps:
@@ -49,9 +50,15 @@ jobs:
         with:
           path: dist
 
+  backend:
+    needs: build
+    uses: ./.github/workflows/backend.yml
+    secrets:
+      CONVEX_DEPLOY_KEY: ${{ secrets.CONVEX_DEPLOY_KEY }}
+
   deploy:
     if: github.ref == 'refs/heads/main'
-    needs: build
+    needs: [build, backend]
     runs-on: ubuntu-latest
 
     permissions:

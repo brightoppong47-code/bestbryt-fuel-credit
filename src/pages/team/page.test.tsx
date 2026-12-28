@@ -1,11 +1,11 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, useLocation } from "react-router-dom";
 import { getFunctionName } from "convex/server";
 import { beforeEach, expect, it, vi } from "vitest";
 import TeamPage from "./page";
 
 const mocks = vi.hoisted(() => ({ role: "owner", mutation: vi.fn(), save: vi.fn(), table: vi.fn(), query: vi.fn() }));
-vi.mock("@/pages/settings/page.tsx", () => ({ AssignRoleDialog: () => null, CreateUserDialog: () => null }));
+vi.mock("@/pages/settings/_components/TeamDialogs.tsx", () => ({ AssignRoleDialog: () => null, CreateUserDialog: () => null }));
 vi.mock("@/pages/settings/_components/AccountManagement.tsx", () => ({ ManageAccount: () => null }));
 vi.mock("convex/react", () => ({
   useMutation: () => mocks.mutation,
@@ -72,4 +72,41 @@ it("exports staff financial and deletion summaries even if the logo fails", asyn
       ["Bulk clearing operations (not record count)","3"]
     ]));
   } finally { vi.unstubAllGlobals(); }
+});
+
+it("embeds user management without a second page heading", () => {
+  render(<MemoryRouter><TeamPage embedded/></MemoryRouter>);
+  expect(screen.getByRole("heading", {name:"Users",level:2})).toBeInTheDocument();
+  expect(screen.queryByRole("heading", {name:"Team Management"})).not.toBeInTheDocument();
+});
+it("explains when no users match a search", () => {
+  render(<MemoryRouter><TeamPage embedded/></MemoryRouter>);
+  fireEvent.change(screen.getByLabelText("Search users"),{target:{value:"No such member"}});
+  expect(screen.getByRole("status")).toHaveTextContent("No users match these filters");
+});
+
+function CurrentUrl(){return <p data-testid="current-url">{useLocation().search}</p>;}
+it("reads a branch shortcut and clears all directory filters",()=>{
+  render(<MemoryRouter initialEntries={["/settings?tab=team&branch=north"]}><TeamPage embedded/><CurrentUrl/></MemoryRouter>);
+  expect(screen.getByLabelText("Filter branch")).toHaveValue("north");
+  fireEvent.change(screen.getByLabelText("Search users"),{target:{value:"Missing"}});
+  expect(screen.getByRole("status")).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button",{name:"Clear user filters"}));
+  expect(screen.getByLabelText("Search users")).toHaveValue("");
+  expect(screen.getByLabelText("Filter branch")).toHaveValue("all");
+  expect(screen.getByTestId("current-url")).toHaveTextContent("?tab=team");
+  expect(screen.getByText("Staff Member")).toBeInTheDocument();
+});
+it("keeps a profile open and disables inputs while saving",async()=>{
+  let finish: (()=>void) | undefined;
+  mocks.mutation.mockImplementationOnce(()=>new Promise<void>(resolve=>{finish=resolve;}));
+  render(<MemoryRouter><TeamPage embedded/></MemoryRouter>);
+  fireEvent.click(screen.getAllByRole("button",{name:"Edit"})[1]);
+  fireEvent.change(screen.getByLabelText("Full name"),{target:{value:"Updated Staff"}});
+  fireEvent.click(screen.getByRole("button",{name:"Save changes"}));
+  expect(screen.getByLabelText("Full name")).toBeDisabled();
+  expect(screen.getByRole("button",{name:"Cancel"})).toBeDisabled();
+  expect(mocks.mutation).toHaveBeenCalledTimes(1);
+  finish?.();
+  await waitFor(()=>expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
 });
