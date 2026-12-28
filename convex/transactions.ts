@@ -1,3 +1,4 @@
+import type { Id } from "./_generated/dataModel";
 import { requireOperationalStaff } from "./helpers";
 import {nextTradingCode, queueRequest, wakeTradingPayment} from "./lib/tradingQueue";
 import { assignedBranchIds, canAccessBranch, isBranchStaff, assertDriverAccess, assertTransactionAccess, accessibleDriverIds } from "./helpers";
@@ -728,5 +729,91 @@ export const clearPenaltyPause = mutation({
       penaltyPausedBy: undefined,
       penaltyPauseReason: undefined,
     });
+  },
+});
+
+/** Role-scoped dashboard. Customer branch assignments are the access boundary. */
+export const getRoleDashboard = query({
+  args: { branchId: v.optional(v.id("branches")), refreshKey: v.optional(v.number()) },
+  handler: async (ctx, args) => {
+    const user = await requireStaff(ctx);
+    if (args.branchId && !canAccessBranch(user, args.branchId)) throw new ConvexError("Branch access denied");
+    const availableBranches = (await ctx.db.query("branches").collect())
+      .filter(branch => canAccessBranch(user, branch._id))
+      .sort((a,b) => a.name.localeCompare(b.name));
+    if (args.branchId && !availableBranches.some(b => b._id === args.branchId)) throw new ConvexError("Branch not found");
+    const selectedBranches = availableBranches.filter(b => !args.branchId || b._id === args.branchId);
+    const ids = new Set(selectedBranches.map(b => b._id));
+    const drivers = (isBranchStaff(user) || args.branchId
+      ? (await Promise.all(selectedBranches.map(branch => ctx.db.query("drivers")
+          .withIndex("by_branch", q => q.eq("branchId", branch._id)).collect()))).flat()
+      : await ctx.db.query("drivers").collect()).filter(d => ids.has(d.branchId));
+    const customerMap = new Map(drivers.map(d => [d._id,d]));
+    const personal = drivers.filter(d => d.registeredBy === user._id);
+    const now = new Date();
+    const day = now.toISOString().slice(0,10); // Ghana uses UTC throughout the year.
+    const from = day + "T00:00:00.000Z";
+    const to = new Date(Date.parse(from) + 86400000).toISOString();
+    const round = (n:number) => Math.round(n*100)/100;
+    const empty = {
+      role:user.role, branches:availableBranches.map(b => ({_id:b._id,name:b.name,isActive:b.isActive})),
+      selectedBranchId:args.branchId ?? null, hasScope:selectedBranches.length > 0,
+      scopeLabel:args.branchId ? selectedBranches[0].name : isBranchStaff(user) ? selectedBranches.map(b=>b.name).join(", ") || "No assigned branch" : "All branches",
+      generatedAt:now.toISOString(),
+      customers:{total:drivers.length,active:drivers.filter(d=>d.isActive).length,inactive:drivers.filter(d=>!d.isActive).length,
+        owing:0,overdue:0,dueToday:0,registeredToday:drivers.filter(d=>d._creationTime>=Date.parse(from)&&d._creationTime<Date.parse(to)).length},
+      personalCustomers:{total:personal.length,active:personal.filter(d=>d.isActive).length,inactive:personal.filter(d=>!d.isActive).length},
+      balances:{outstandingGhs:0,overdueGhs:0,dueTodayGhs:0,openCredits:0},
+      today:{creditsCount:0,creditsGhs:0,repaymentsCount:0,repaymentsGhs:0},
+      attention:[] as Array<{driverId:Id<"drivers">;name:string;accountNumber:string;branchName:string;remainingGhs:number;overdue:boolean;earliestDueAt:string}>,
+    };
+    if (!drivers.length) return empty;
+    const rate = (await readInterestRatePercent(ctx))/100;
+    const [pending,overdue,todayCredits,todayPayments] = await Promise.all([
+      ctx.db.query("transactions").withIndex("by_status",q=>q.eq("status","pending")).collect(),
+      ctx.db.query("transactions").withIndex("by_status",q=>q.eq("status","overdue")).collect(),
+      ctx.db.query("transactions").withIndex("by_issued_at",q=>q.gte("issuedAt",from).lt("issuedAt",to)).collect(),
+      ctx.db.query("payments").withIndex("by_recorded_at",q=>q.gte("recordedAt",from).lt("recordedAt",to)).collect(),
+    ]);
+    const owing = new Map<string,typeof empty.attention[number]>();
+    const overdueCustomers = new Set<string>(),dueCustomers = new Set<string>();
+    for (const tx of [...pending,...overdue]) {
+      const customer=customerMap.get(tx.driverId);
+      if (!customer) continue;
+      const balance=adjustedBalance(tx,now,rate);
+      if (!Number.isFinite(balance.remaining) || balance.remaining<=0) continue;
+      const late=Date.parse(tx.dueAt)<now.getTime();
+      const dueToday=tx.dueAt>=from && tx.dueAt<to;
+      empty.balances.openCredits++;
+      empty.balances.outstandingGhs+=balance.remaining;
+      if(late){overdueCustomers.add(customer._id);empty.balances.overdueGhs+=balance.remaining;}
+      if(dueToday){dueCustomers.add(customer._id);empty.balances.dueTodayGhs+=balance.remaining;}
+      const previous=owing.get(customer._id);
+      owing.set(customer._id,{
+        driverId:customer._id,name:customer.fullName,accountNumber:customer.accountNumber,
+        branchName:selectedBranches.find(b=>b._id===customer.branchId)?.name ?? "Unknown branch",
+        remainingGhs:round((previous?.remainingGhs??0)+balance.remaining),
+        overdue:late || previous?.overdue===true,
+        earliestDueAt:previous && previous.earliestDueAt<tx.dueAt ? previous.earliestDueAt : tx.dueAt,
+      });
+    }
+    empty.customers.owing=owing.size;
+    empty.customers.overdue=overdueCustomers.size;
+    empty.customers.dueToday=dueCustomers.size;
+    empty.attention=[...owing.values()].sort((a,b)=>Number(b.overdue)-Number(a.overdue)||b.remainingGhs-a.remainingGhs||a.driverId.localeCompare(b.driverId)).slice(0,5);
+    const credits=todayCredits.filter(tx=>customerMap.has(tx.driverId));
+    // A payment must reference both an accessible customer and that customer's transaction.
+    const transactionCache=new Map<string,import("./_generated/dataModel").Doc<"transactions"> | null>();
+    let repayments=0,repaymentCount=0;
+    for(const p of todayPayments){
+      if(!customerMap.has(p.driverId))continue;
+      let tx=transactionCache.get(p.transactionId);
+      if(tx===undefined){tx=await ctx.db.get(p.transactionId);transactionCache.set(p.transactionId,tx);}
+      if(!tx || tx.driverId!==p.driverId)continue;
+      repayments+=p.amountGhs;repaymentCount++;
+    }
+    empty.today={creditsCount:credits.length,creditsGhs:round(credits.reduce((sum,tx)=>sum+tx.fuelAmountGhs,0)),repaymentsCount:repaymentCount,repaymentsGhs:round(repayments)};
+    for(const key of ["outstandingGhs","overdueGhs","dueTodayGhs"] as const)empty.balances[key]=round(empty.balances[key]);
+    return empty;
   },
 });

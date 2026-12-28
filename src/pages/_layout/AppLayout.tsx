@@ -53,7 +53,7 @@ const ALL_NAV_ITEMS: NavItem[] = [
     label: "Dashboard",
     icon: LayoutDashboard,
     end: true,
-    roles: ["owner", "staff"],
+    roles: ["owner", "staff", "branch_secretary", "risk_manager", "financial_officer"],
   },
   {
     to: "/drivers",
@@ -143,9 +143,9 @@ const ROLE_LABELS: Record<Role, string> = {
 const ROLE_HOME: Record<Role, string> = {
   owner: "/",
   staff: "/",
-  branch_secretary: "/drivers",
-  risk_manager: "/risk",
-  financial_officer: "/reports",
+  branch_secretary: "/",
+  risk_manager: "/",
+  financial_officer: "/",
 };
 
 function getNavItems(role: Role | undefined): NavItem[] {
@@ -164,7 +164,7 @@ function canAccessPage(
     pathname.replace(/\/+$/, "") || "/"
   ).toLowerCase();
 
-  if (role === "owner") {
+  if (path === "/" || role === "owner") {
     return true;
   }
 
