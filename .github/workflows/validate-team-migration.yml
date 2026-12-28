@@ -3,13 +3,15 @@ on:
   push:
     branches:
       - migration/remove-hercules-auth
+      - feature/admin-settings-users-branches
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
   validate:
-    if: github.ref == 'refs/heads/migration/remove-hercules-auth'
+    if: github.ref == 'refs/heads/migration/remove-hercules-auth' || github.ref == 'refs/heads/feature/admin-settings-users-branches'
     strategy:
+      fail-fast: false
       matrix:
         node: [22, 24]
     runs-on: ubuntu-latest
@@ -31,5 +33,5 @@ jobs:
       - run: pnpm exec tsc --noEmit -p convex/tsconfig.json
       - name: Build development frontend
         env:
-          VITE_CONVEX_URL: https://acoustic-meerkat-220.convex.cloud
+          VITE_CONVEX_URL: https://test.invalid
         run: pnpm build
