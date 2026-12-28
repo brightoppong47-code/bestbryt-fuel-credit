@@ -25,3 +25,13 @@ Commands, builds, automated tests, workflow dispatches and deployments were not 
 - Verify inactive branch assignment handling and existing staff access.
 - Run the prepared regression tests and TypeScript/build checks only when command execution is authorised.
 - Do not merge this directly to main or publish before the authentication migration and interface review are complete.
+
+## Interface review follow-up
+
+- Branch cards link to the matching user filter. The filter stays in the URL, and a clear action resets all directory filters.
+- Per-user account history is available beside the activity button.
+- User creation and role assignment share validation for loaded, active branches and risk zones of up to 50 branches.
+- Saving locks the affected forms and prevents closing them through their normal controls until completion.
+- User, role, credential and branch dialogs scroll within small phone screens.
+- Empty activity results and branch loading failures have explicit messages.
+- Prepared follow-up regression cases cover branch shortcuts, filter reset, assignment validation and pending saves. These cases have not been executed.

@@ -11,7 +11,7 @@ import { Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { ConvexError } from "convex/values";
 
-type Role = "owner" | "staff" | "branch_secretary" | "risk_manager" | "financial_officer";
+import { assignmentError, type TeamRole as Role } from "./teamAssignment";
 
 const ROLE_LABELS: Record<Role, string> = {
   owner: "Admin / Owner",
@@ -21,8 +21,8 @@ const ROLE_LABELS: Record<Role, string> = {
   financial_officer: "Financial Officer",
 };
 
-function BranchZonePicker({branches,selected,onChange}:{branches?:{_id:Id<"branches">;name:string;isActive:boolean}[];selected:string[];onChange:(ids:string[])=>void}) {
- return <fieldset className="space-y-2"><legend className="text-sm font-medium">Assigned branches / zone</legend><p className="text-xs text-muted-foreground">Select the branches this risk manager can access.</p><div className="max-h-40 overflow-y-auto space-y-2 rounded-md border p-3">{branches?.filter(b=>b.isActive || selected.includes(b._id)).map(b=><label key={b._id} className="flex items-center gap-2 text-sm"><input type="checkbox" checked={selected.includes(b._id)} onChange={e=>onChange(e.target.checked?[...selected,b._id]:selected.filter(id=>id!==b._id))}/>{b.name}{!b.isActive && " (inactive — remove to save)"}</label>)}</div></fieldset>;
+function BranchZonePicker({branches,selected,onChange,disabled=false}:{branches?:{_id:Id<"branches">;name:string;isActive:boolean}[];selected:string[];onChange:(ids:string[])=>void;disabled?:boolean}) {
+ return <fieldset className="space-y-2" disabled={disabled}><legend className="text-sm font-medium">Assigned branches / zone</legend><p className="text-xs text-muted-foreground">Select the branches this risk manager can access.</p><div className="max-h-40 overflow-y-auto space-y-2 rounded-md border p-3">{branches?.filter(b=>b.isActive || selected.includes(b._id)).map(b=><label key={b._id} className="flex items-center gap-2 text-sm"><input type="checkbox" checked={selected.includes(b._id)} onChange={e=>onChange(e.target.checked?[...selected,b._id]:selected.filter(id=>id!==b._id))}/>{b.name}{!b.isActive && " (inactive — remove to save)"}</label>)}</div></fieldset>;
 }
 
 // ─── Assign Role (existing users) ────────────────────────────────────────────
@@ -38,14 +38,13 @@ export function AssignRoleDialog({
   const [selectedBranch, setSelectedBranch] = useState<string>(currentBranchId ?? "none");
   const [zone,setZone]=useState<string[]>(currentBranchIds ?? (currentBranchId ? [currentBranchId] : []));
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+  const invalidAssignment = assignmentError(selectedRole, selectedBranch, zone, branches);
 
   const handleSave = async () => {
-    if (selectedRole === "risk_manager" && (!zone.length || zone.some(id => !branches?.some(b => b._id === id && b.isActive)))) {
-      toast.error("Select at least one active branch for the risk manager."); return;
-    }
-    if ((selectedRole === "staff" || selectedRole === "branch_secretary") && !branches?.some(b => b._id === selectedBranch && b.isActive)) {
-      toast.error("Choose an active assigned branch."); return;
-    }
+    if (loading) return;
+    if (invalidAssignment) { setError(invalidAssignment); return; }
+    setError("");
     setLoading(true);
     try {
       await updateRole({
@@ -59,7 +58,7 @@ export function AssignRoleDialog({
       toast.success(`${userName}'s role updated to ${ROLE_LABELS[selectedRole]}`);
       onClose();
     } catch (err) {
-      toast.error(err instanceof ConvexError ? (err.data as { message: string }).message : "Failed to update role.");
+      setError(err instanceof ConvexError ? (typeof err.data === "string" ? err.data : String((err.data as { message?: string }).message ?? "Failed to update role.")) : "Failed to update role. Please try again.");
     } finally {
       setLoading(false);
     }
@@ -69,14 +68,14 @@ export function AssignRoleDialog({
     (["owner","financial_officer"].includes(selectedRole) || (selectedRole === "risk_manager" ? JSON.stringify([...zone].sort()) === JSON.stringify([...(currentBranchIds ?? (currentBranchId ? [currentBranchId] : []))].sort()) : selectedBranch === (currentBranchId ?? "none")));
 
   return (
-    <Dialog open={open} onOpenChange={(o) => { if (!o) onClose(); }}>
-      <DialogContent>
+    <Dialog open={open} onOpenChange={(o) => { if (!o && !loading) onClose(); }}>
+      <DialogContent className="max-h-[90dvh] overflow-y-auto">
         <DialogHeader><DialogTitle>Change Role — {userName}</DialogTitle></DialogHeader>
         <div className="space-y-4 mt-2">
           <div className="space-y-1.5">
-            <Label>Role</Label>
-            <Select value={selectedRole} onValueChange={(v) => setSelectedRole(v as Role)}>
-              <SelectTrigger><SelectValue /></SelectTrigger>
+            <Label htmlFor="assigned-role">Role</Label>
+            <Select disabled={loading} value={selectedRole} onValueChange={(v) => setSelectedRole(v as Role)}>
+              <SelectTrigger id="assigned-role"><SelectValue /></SelectTrigger>
               <SelectContent>
                 {(Object.entries(ROLE_LABELS) as [Role, string][]).map(([r, l]) => (
                   <SelectItem key={r} value={r}>{l}</SelectItem>
@@ -84,12 +83,12 @@ export function AssignRoleDialog({
               </SelectContent>
             </Select>
           </div>
-          {selectedRole === "risk_manager" && <BranchZonePicker branches={branches} selected={zone} onChange={setZone} />}
+          {selectedRole === "risk_manager" && <BranchZonePicker branches={branches} selected={zone} onChange={setZone} disabled={loading} />}
           {(selectedRole !== "owner" && selectedRole !== "financial_officer" && selectedRole !== "risk_manager") && (
             <div className="space-y-1.5">
-              <Label>Assigned Branch *</Label>
-              <Select value={selectedBranch} onValueChange={setSelectedBranch}>
-                <SelectTrigger><SelectValue placeholder="Select a branch..." /></SelectTrigger>
+              <Label htmlFor="assigned-branch">Assigned Branch *</Label>
+              <Select disabled={loading} value={selectedBranch} onValueChange={setSelectedBranch}>
+                <SelectTrigger id="assigned-branch"><SelectValue placeholder="Select a branch..." /></SelectTrigger>
                 <SelectContent>
                   <SelectItem value="none">— No branch —</SelectItem>
                   {branches?.filter(b => b.isActive || b._id === currentBranchId).map((b) => (
@@ -101,10 +100,12 @@ export function AssignRoleDialog({
             </div>
           )}
           <RoleHint role={selectedRole} />
+          {invalidAssignment && <p className="text-sm text-muted-foreground">{invalidAssignment}</p>}
+          {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
         </div>
         <DialogFooter className="mt-2">
-          <Button type="button" variant="secondary" onClick={onClose}>Cancel</Button>
-          <Button onClick={handleSave} disabled={loading || unchanged} className="gap-2">
+          <Button type="button" variant="secondary" disabled={loading} onClick={onClose}>Cancel</Button>
+          <Button onClick={handleSave} disabled={loading || unchanged || !!invalidAssignment} className="gap-2">
             {loading && <Loader2 className="w-4 h-4 animate-spin" />}
             Save Role
           </Button>
@@ -125,12 +126,14 @@ export function CreateUserDialog({ open, onClose, initial }: { open: boolean; on
   const [role,setRole]=useState<"staff"|"branch_secretary"|"risk_manager"|"financial_officer">(initial?.role && initial.role!=="owner" ? initial.role : "staff");
   const [branchId,setBranchId]=useState("");const [zone,setZone]=useState<string[]>([]);const [password,setPassword]=useState("");
   const [loading,setLoading]=useState(false);const [done,setDone]=useState(false);const [error,setError]=useState("");
-  const close=()=>{setPassword("");onClose();};
-  return <Dialog open={open} onOpenChange={o=>{if(!o&&!loading)close();}}><DialogContent><DialogHeader><DialogTitle>Create User Account</DialogTitle></DialogHeader>
+  const close=()=>{if(loading)return;setPassword("");onClose();};
+  const invalidAssignment=assignmentError(role,branchId,zone,branches);
+  const invalidForm=!name.trim() || !email.trim() || password.length<12 || password.length>128 || !!invalidAssignment || !settings?.accountCreationEnabled;
+  return <Dialog open={open} onOpenChange={o=>{if(!o&&!loading)close();}}><DialogContent className="max-h-[90dvh] overflow-y-auto"><DialogHeader><DialogTitle>Create User Account</DialogTitle></DialogHeader>
     {done ? <div className="space-y-4 py-4"><p className="font-medium">Account created for {email}.</p><p className="text-sm text-muted-foreground">Share the app link and the password you entered privately with this user. They can sign in using the email and password form. Their role and branch are already assigned.</p><Button onClick={close}>Done</Button></div>
     : <form className="space-y-4 mt-2" onSubmit={async e=>{
-      e.preventDefault();setLoading(true);setError("");
-      try {await createUser({email,name,password,role,branchId:role === "financial_officer" ? undefined : (role === "risk_manager" ? zone[0] : branchId) as Id<"branches">,branchIds:role === "risk_manager" ? zone as Id<"branches">[] : undefined});setPassword("");setDone(true);}
+      e.preventDefault();if(loading)return;if(invalidForm){setError(invalidAssignment || "Complete the required account details before saving.");return;}setLoading(true);setError("");
+      try {await createUser({email:email.trim().toLowerCase(),name:name.trim(),password,role,branchId:role === "financial_officer" ? undefined : (role === "risk_manager" ? zone[0] : branchId) as Id<"branches">,branchIds:role === "risk_manager" ? zone as Id<"branches">[] : undefined});setPassword("");setDone(true);}
       catch(err){setError(err instanceof Error ? err.message : "Could not create account");}finally{setLoading(false);}
     }}>
       {!settings?.accountCreationEnabled && <p role="alert" className="text-sm text-muted-foreground">Account creation requires the backend authentication update to be activated first.</p>}
@@ -138,9 +141,9 @@ export function CreateUserDialog({ open, onClose, initial }: { open: boolean; on
       <div className="space-y-1"><Label htmlFor="new-user-email">Email</Label><Input id="new-user-email" type="email" autoComplete="off" value={email} onChange={e=>setEmail(e.target.value)} required disabled={loading}/></div>
       <div className="space-y-1"><Label htmlFor="new-user-password">Initial password</Label><Input id="new-user-password" type="password" autoComplete="new-password" minLength={12} maxLength={128} value={password} onChange={e=>setPassword(e.target.value)} required disabled={loading}/><p className="text-xs text-muted-foreground">12–128 characters. Share it privately; the app will not show it again.</p></div>
       <div className="space-y-1"><Label htmlFor="new-user-role">Role</Label><select id="new-user-role" className="w-full rounded-md border bg-background p-2" value={role} onChange={e=>setRole(e.target.value as typeof role)} disabled={loading}>{["staff","branch_secretary","risk_manager","financial_officer"].map(r=><option key={r} value={r}>{ROLE_LABELS[r as Role]}</option>)}</select></div>
-      {role === "financial_officer" ? <p className="text-sm">Financial access across all branches.</p> : role === "risk_manager" ? <BranchZonePicker branches={branches} selected={zone} onChange={setZone}/> : <div className="space-y-1"><Label htmlFor="new-user-branch">Assigned branch</Label><select id="new-user-branch" className="w-full rounded-md border bg-background p-2" value={branchId} onChange={e=>setBranchId(e.target.value)} required disabled={loading}><option value="">Choose branch</option>{branches?.filter(b=>b.isActive).map(b=><option key={b._id} value={b._id}>{b.name}</option>)}</select></div>}
-      <RoleHint role={role}/>{error&&<p role="alert" className="text-sm text-destructive">{error}</p>}
-      <DialogFooter><Button type="button" variant="secondary" disabled={loading} onClick={close}>Cancel</Button><Button disabled={loading||!settings?.accountCreationEnabled||!(role === "financial_officer" || (role === "risk_manager" ? zone.length : branchId))||password.length<12}>{loading?"Creating…":"Create account"}</Button></DialogFooter>
+      {role === "financial_officer" ? <p className="text-sm">Financial access across all branches.</p> : role === "risk_manager" ? <BranchZonePicker branches={branches} selected={zone} onChange={setZone} disabled={loading}/> : <div className="space-y-1"><Label htmlFor="new-user-branch">Assigned branch</Label><select id="new-user-branch" className="w-full rounded-md border bg-background p-2" value={branchId} onChange={e=>setBranchId(e.target.value)} required disabled={loading}><option value="">Choose branch</option>{branches?.filter(b=>b.isActive).map(b=><option key={b._id} value={b._id}>{b.name}</option>)}</select></div>}
+      <RoleHint role={role}/>{invalidAssignment&&<p className="text-sm text-muted-foreground">{invalidAssignment}</p>}{error&&<p role="alert" className="text-sm text-destructive">{error}</p>}
+      <DialogFooter><Button type="button" variant="secondary" disabled={loading} onClick={close}>Cancel</Button><Button disabled={loading||invalidForm}>{loading?"Creating…":"Create account"}</Button></DialogFooter>
     </form>}
   </DialogContent></Dialog>;
 }

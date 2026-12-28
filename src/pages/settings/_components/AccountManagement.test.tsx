@@ -65,3 +65,20 @@ it("shows account history and the administrator who performed the action", () =>
   expect(screen.getByText("By Owner")).toBeInTheDocument();
   expect(screen.getByText("Access review")).toBeInTheDocument();
 });
+
+it("locks account fields and ignores repeated submissions while a reset is saving",async()=>{
+  let finish: (()=>void) | undefined;
+  mocks.reset.mockImplementationOnce(()=>new Promise<void>(resolve=>{finish=resolve;}));
+  render(<AccountManagement/>);
+  fireEvent.click(screen.getByRole("button",{name:"Reset password"}));
+  fireEvent.change(screen.getByLabelText("New password"),{target:{value:"Training-example-123!"}});
+  fireEvent.change(screen.getByLabelText("Reason"),{target:{value:"Account recovery"}});
+  const form=screen.getByLabelText("Reason").closest("form")!;
+  fireEvent.submit(form);
+  expect(screen.getByLabelText("New password")).toBeDisabled();
+  expect(screen.getByRole("button",{name:"Cancel"})).toBeDisabled();
+  fireEvent.submit(form);
+  expect(mocks.reset).toHaveBeenCalledTimes(1);
+  finish?.();
+  expect(await screen.findByText(/Account updated/)).toBeInTheDocument();
+});

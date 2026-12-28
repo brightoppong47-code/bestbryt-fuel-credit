@@ -158,6 +158,7 @@ export default function SettingsPage() {
   const setActiveTab = (tab: SettingsTab) => setSearchParams(previous => {
     const next = new URLSearchParams(previous);
     next.set("tab", tab);
+    if (tab !== "team") next.delete("branch");
     return next;
   }, { replace: true });
   const currentUser = useQuery(api.users.getCurrentUserData);
@@ -196,7 +197,7 @@ export default function SettingsPage() {
       </div>
 
       {activeTab === "team" && <CorrectionsBoundary key="users" title="Users could not load"><Suspense fallback={<Skeleton className="h-64 w-full" />}><TeamPage embedded /></Suspense></CorrectionsBoundary>}
-      {activeTab === "branches" && <BranchManagement />}
+      {activeTab === "branches" && <CorrectionsBoundary key="branches" title="Branches could not load"><BranchManagement /></CorrectionsBoundary>}
 
       {/* ── Appearance tab ──────────────────────────────────────────────── */}
       {activeTab === "business" && isOwner && <InterestRateSettings />}

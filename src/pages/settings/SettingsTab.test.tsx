@@ -59,3 +59,10 @@ it("hides settings and private directory queries from non-admin users", () => {
   expect(screen.queryByText("Branch management screen")).not.toBeInTheDocument();
   expect(queries.calls.every(call => call.name === "users:getCurrentUserData")).toBe(true);
 });
+
+it("clears the user branch filter when opening another settings section",()=>{
+  render(<MemoryRouter initialEntries={["/settings?tab=team&branch=north"]}><SettingsPage/><Location/></MemoryRouter>);
+  fireEvent.click(screen.getByRole("button",{name:/^Branches$/}));
+  expect(screen.getByTestId("location")).toHaveTextContent("?tab=branches");
+  expect(screen.getByTestId("location").textContent).not.toContain("branch=north");
+});
