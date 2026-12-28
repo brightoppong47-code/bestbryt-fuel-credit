@@ -11,3 +11,13 @@ export function assignmentError(role: TeamRole, branchId: string, zone: readonly
   if (selected.some(id => !branches.some(branch => branch._id === id && branch.isActive))) return "Remove inactive or unavailable branches and choose an active assignment.";
   return null;
 }
+
+type BranchAssignedUser = {role:TeamRole;branchId?:string;branchIds?:readonly string[]};
+// Match the backend's assignedBranchIds semantics, including an explicitly empty risk zone.
+export function assignedBranchesFor(user:BranchAssignedUser):string[] {
+  if(user.role === "owner" || user.role === "financial_officer") return [];
+  const ids = user.role === "risk_manager" && user.branchIds !== undefined
+    ? user.branchIds
+    : user.branchId ? [user.branchId] : [];
+  return [...new Set(ids)];
+}

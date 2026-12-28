@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { assignmentError } from "./teamAssignment";
+import { assignmentError, assignedBranchesFor } from "./teamAssignment";
 const branches=[{_id:"north",isActive:true},{_id:"south",isActive:false}];
 it("requires a loaded active branch for branch staff",()=>{
   expect(assignmentError("staff","north",[],undefined)).toMatch(/loading/);
@@ -17,4 +17,13 @@ it("requires a valid risk zone and enforces the supported branch count",()=>{
 it("allows global roles without a single branch assignment",()=>{
   expect(assignmentError("owner","none",[],undefined)).toBeNull();
   expect(assignmentError("financial_officer","south",["south"],branches)).toBeNull();
+});
+
+it("ignores legacy zone fields for staff and respects an empty risk zone",()=>{
+  expect(assignedBranchesFor({role:"staff",branchId:"north",branchIds:["south"]})).toEqual(["north"]);
+  expect(assignedBranchesFor({role:"branch_secretary",branchIds:["south"]})).toEqual([]);
+  expect(assignedBranchesFor({role:"risk_manager",branchId:"north",branchIds:[]})).toEqual([]);
+  expect(assignedBranchesFor({role:"risk_manager",branchId:"north"})).toEqual(["north"]);
+  expect(assignedBranchesFor({role:"risk_manager",branchIds:["south","south"]})).toEqual(["south"]);
+  expect(assignedBranchesFor({role:"owner",branchId:"north"})).toEqual([]);
 });

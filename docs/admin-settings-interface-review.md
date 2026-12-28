@@ -35,3 +35,11 @@ Commands, builds, automated tests, workflow dispatches and deployments were not 
 - User, role, credential and branch dialogs scroll within small phone screens.
 - Empty activity results and branch loading failures have explicit messages.
 - Prepared follow-up regression cases cover branch shortcuts, filter reset, assignment validation and pending saves. These cases have not been executed.
+
+## Final source review
+
+Branch labels, directory filters and branch assignment counts now use the same role-specific assignment semantics as the backend. Staff use only their single branch. Risk managers use their branch zone, including an explicitly empty zone, with the legacy single-branch fallback only when no zone field exists. This avoids displaying stale branch fields as current permissions.
+
+No PR review comments or validation runs were present for commit 99020f501fd3b96f3954bc80dd7917a8154801b8 at the time of review. This is not a passing validation result. No commands or workflows were launched.
+
+The next release gate is isolated automated testing of the PR head. Running GitHub checks requires clarification of the user's no-command instruction. Keep this PR draft and leave production unchanged until those checks are authorised and pass.

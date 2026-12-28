@@ -13,6 +13,8 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "
 import { Skeleton } from "@/components/ui/skeleton.tsx";
 import { toast } from "sonner";
 
+import { assignedBranchesFor } from "./teamAssignment";
+
 type Branch = Doc<"branches">;
 const message = (error: unknown) => {
   if (error instanceof ConvexError) return typeof error.data === "string" ? error.data : String((error.data as {message?: string}).message ?? "Could not save the branch.");
@@ -38,7 +40,7 @@ function BranchDirectory() {
   const [error, setError] = useState("");
   const matches = branches?.filter(b => [b.name,b.code,b.location ?? ""].join(" ").toLowerCase().includes(search.trim().toLowerCase()) && (status === "all" || (status === "active") === b.isActive))
     .sort((a,b) => a.name.localeCompare(b.name));
-  const assigned = (branch: Branch) => users?.filter(u => u.role !== "owner" && u.role !== "financial_officer" && (u.role === "risk_manager" ? (u.branchIds ?? (u.branchId ? [u.branchId] : [])).includes(branch._id) : u.branchId === branch._id)).length;
+  const assigned = (branch: Branch) => users?.filter(u => u.role !== "owner" && u.role !== "financial_officer" && assignedBranchesFor(u).includes(branch._id)).length;
   async function confirmStatus() {
     if (!changing || busy) return;
     setBusy(true); setError("");
@@ -81,7 +83,7 @@ function BranchEditor({branch,close}:{branch?:Branch;close:()=>void}) {
     } catch (e) {setError(message(e));}
     finally {setBusy(false);}
   }
-  return <Dialog open onOpenChange={open=>{if(!open && !busy)close();}}><DialogContent><DialogHeader><DialogTitle>{branch ? "Edit branch" : "Add branch"}</DialogTitle></DialogHeader><form className="space-y-4" onSubmit={submit}>
+  return <Dialog open onOpenChange={open=>{if(!open && !busy)close();}}><DialogContent className="max-h-[90dvh] overflow-y-auto"><DialogHeader><DialogTitle>{branch ? "Edit branch" : "Add branch"}</DialogTitle></DialogHeader><form className="space-y-4" onSubmit={submit}>
     <div className="space-y-1"><Label htmlFor="branch-name">Branch name</Label><Input id="branch-name" required maxLength={120} value={name} disabled={busy} onChange={e=>setName(e.target.value)}/></div>
     <div className="space-y-1"><Label htmlFor="branch-code">Branch code</Label><Input id="branch-code" required maxLength={5} pattern="[A-Z]{2,5}" value={code} disabled={busy || !!branch} onChange={e=>setCode(e.target.value.toUpperCase().replace(/[^A-Z]/g,""))}/><p className="text-xs text-muted-foreground">{branch ? "The code stays fixed to preserve existing account numbers." : "Use 2–5 letters. Example account: BBV-"+(code || "KMS")+"-000001"}</p></div>
     <div className="space-y-1"><Label htmlFor="branch-location">Location (optional)</Label><Input id="branch-location" maxLength={200} value={location} disabled={busy} onChange={e=>setLocation(e.target.value)}/></div>

@@ -11,6 +11,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card.t
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog.tsx";
 import { AssignRoleDialog, CreateUserDialog } from "@/pages/settings/_components/TeamDialogs.tsx";
 import { ManageAccount } from "@/pages/settings/_components/AccountManagement.tsx";
+import { assignedBranchesFor } from "@/pages/settings/_components/teamAssignment";
 
 const ROLES = { owner: "Administrator", staff: "Staff", branch_secretary: "Branch Secretary", risk_manager: "Risk Manager", financial_officer: "Financial Officer" } as const;
 type Role = keyof typeof ROLES;
@@ -48,8 +49,8 @@ function TeamManagement({ currentId, embedded }: { currentId: Id<"users">; embed
   const [now, setNow] = useState(Date.now());
   useEffect(() => { const t = window.setInterval(() => setNow(Date.now()), 60_000); return () => window.clearInterval(t); }, []);
   if (!users || !branches) return <div className="p-6">Loading team…</div>;
-  const branchNames = (u: TeamUser) => u.role === "owner" || u.role === "financial_officer" ? "All branches" : (u.branchIds?.length ? u.branchIds : u.branchId ? [u.branchId] : []).map(id => branches.find(b => b._id === id)?.name ?? "Unknown branch").join(", ") || "Unassigned";
-  const filtered = users.filter(u => `${u.name ?? ""} ${u.email ?? ""}`.toLowerCase().includes(search.toLowerCase()) && (role === "all" || u.role === role) && (status === "all" || (status === "inactive") === u.accountDisabled) && (branch === "all" || u.role === "owner" || u.role === "financial_officer" || u.branchId === branch || u.branchIds?.some(id => id === branch)));
+  const branchNames = (u: TeamUser) => u.role === "owner" || u.role === "financial_officer" ? "All branches" : assignedBranchesFor(u).map(id => branches.find(b => b._id === id)?.name ?? "Unknown branch").join(", ") || "Unassigned";
+  const filtered = users.filter(u => `${u.name ?? ""} ${u.email ?? ""}`.toLowerCase().includes(search.toLowerCase()) && (role === "all" || u.role === role) && (status === "all" || (status === "inactive") === u.accountDisabled) && (branch === "all" || u.role === "owner" || u.role === "financial_officer" || assignedBranchesFor(u).includes(branch)));
   const today = new Date(now).toISOString().slice(0, 10);
   const online = (u: TeamUser) => !u.accountDisabled && !!u.lastObservedAt && now - u.lastObservedAt < 300_000;
   const labels: [string, number][] = [["Total users", users.length], ["Not suspended", users.filter(u => !u.accountDisabled).length], ["Suspended", users.filter(u => u.accountDisabled).length], ["Password sign-ins today", users.filter(u => u.lastPasswordLoginAt && day(new Date(u.lastPasswordLoginAt)) === today).length], ["Recently online", users.filter(online).length]];
