@@ -35,3 +35,36 @@ jobs:
         env:
           VITE_CONVEX_URL: https://test.invalid
         run: pnpm build
+
+  browser:
+    if: github.ref == 'refs/heads/feature/admin-settings-users-branches'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Install isolated browser test runner
+        run: pnpm add --save-dev --ignore-scripts --save-exact @playwright/test@1.58.2
+      - name: Install Chromium
+        run: pnpm exec playwright install chromium --with-deps
+      - name: Check desktop and phone interfaces with dummy data
+        env:
+          VITE_CONVEX_URL: https://test.invalid
+        run: pnpm exec playwright test --config tests/admin-browser/playwright.config.mjs
+      - name: Keep browser evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: admin-settings-browser-evidence
+          path: |
+            admin-browser-report/
+            admin-browser-results/
+          if-no-files-found: ignore
+          retention-days: 7
