@@ -24,7 +24,10 @@ jobs:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm test
+      - name: Run isolated automated tests
+        env:
+          VITE_CONVEX_URL: https://test.invalid
+        run: pnpm test
       - name: Verify production deployment target
         env:
           CONVEX_DEPLOY_KEY: ${{ secrets.CONVEX_DEPLOY_KEY }}
