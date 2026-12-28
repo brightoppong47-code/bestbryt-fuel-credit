@@ -22,7 +22,7 @@ function show(path="/"){
 }
 it.each(["owner","staff","branch_secretary","risk_manager","financial_officer"])("gives %s a Dashboard navigation entry and usable home page",role=>{
  mock.role=role;show();expect(screen.getByRole("heading",{name:"Dashboard content"})).toBeVisible();
- expect(screen.getByRole("link",{name:"Dashboard",exact:true})).toHaveAttribute("href","/");
+ expect(screen.getByRole("link",{name:/^Dashboard$/})).toHaveAttribute("href","/");
 });
 it("keeps Finance out of customer pages while redirecting to its dashboard",async()=>{
  mock.role="financial_officer";show("/drivers");
