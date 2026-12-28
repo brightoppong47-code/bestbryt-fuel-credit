@@ -25,6 +25,11 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm test
+      - name: Verify production deployment target
+        env:
+          CONVEX_DEPLOY_KEY: ${{ secrets.CONVEX_DEPLOY_KEY }}
+        run: |
+          node --input-type=module -e 'if (!(process.env.CONVEX_DEPLOY_KEY || "").startsWith("prod:blissful-hawk-149|")) throw new Error("Production deployment target mismatch")'
       - name: Deploy production backend
         env:
           CONVEX_DEPLOY_KEY: ${{ secrets.CONVEX_DEPLOY_KEY }}
