@@ -1,8 +1,9 @@
 name: Deploy Convex backend
 on:
-  push:
-    branches: [main]
-    paths: ["convex/**", "convex.json", "package.json", "pnpm-lock.yaml", ".github/workflows/backend.yml"]
+  workflow_call:
+    secrets:
+      CONVEX_DEPLOY_KEY:
+        required: true
   workflow_dispatch:
 permissions:
   contents: read

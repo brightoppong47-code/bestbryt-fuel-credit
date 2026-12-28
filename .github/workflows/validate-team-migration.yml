@@ -68,3 +68,12 @@ jobs:
             admin-browser-results/
           if-no-files-found: ignore
           retention-days: 7
+
+  release-workflow:
+    if: github.ref == 'refs/heads/feature/admin-settings-users-branches'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate release workflow syntax and dependencies
+        run: docker run --rm -v "$PWD:/repo" -w /repo rhysd/actionlint:1.7.7 -shellcheck= -pyflakes= .github/workflows/pages.yml .github/workflows/backend.yml .github/workflows/validate-team-migration.yml
