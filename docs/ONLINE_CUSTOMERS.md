@@ -19,4 +19,4 @@ A verified customer can submit a fuel amount to the branch request queue. These 
 5. Confirm HTTPS works on bestbrytventures.com. Set backend `WEBSITE_MEMBERS_ENABLED=true`, and publish the public frontend with `membersEnabled: true`. Keep the old anonymous application intake disabled; it rejects submissions whenever member accounts are enabled.
 6. Verify an authorized phone sign-in and review flow without issuing test debt. SMS delivery uses the existing mNotify balance and sender approval.
 
-Both feature flags remain disabled in the reviewed source until release configuration is ready. No production SMS or business records are used by automated validation.
+The public portal flag is prepared for activation in the website PR. Keep that PR unmerged until backend configuration and deployment are ready. The backend defaults to disabled until WEBSITE_MEMBERS_ENABLED is explicitly set to true. No production SMS or business records are used by automated validation. The existing GitHub deployment key cannot read environment settings; check their presence through the authorized Convex dashboard instead of widening its permissions.
