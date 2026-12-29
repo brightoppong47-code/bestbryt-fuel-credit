@@ -1,11 +1,12 @@
 import { ConvexError, v } from "convex/values";
 import { paginationOptsValidator } from "convex/server";
-import { action, internalMutation, internalQuery, mutation, query } from "./_generated/server";
+import { action, internalAction, internalMutation, internalQuery, mutation, query } from "./_generated/server";
 import type { QueryCtx, MutationCtx } from "./_generated/server";
 import type { Id } from "./_generated/dataModel";
 import { internal } from "./_generated/api";
 import { requireRiskManagerOrOwner, canAccessBranch, assignedBranchIds } from "./helpers";
-import { ghanaSmsPhone, submitMnotifySms } from "./lib/mnotifySms";
+import { ghanaSmsPhone } from "./lib/mnotifySms";
+import { submitMnotifyOtp, inspectMnotifyOtp } from "./lib/mnotifyOtp";
 
 function fail(message: string): never { throw new ConvexError(message); }
 function enabled() { if (process.env.WEBSITE_MEMBERS_ENABLED !== "true") fail("Online customer accounts are not available yet. Please contact our team."); }
@@ -51,9 +52,12 @@ export const requestCode = action({ args: { phone: v.string() }, handler: async 
   const random = new Uint32Array(1); do { crypto.getRandomValues(random); } while (random[0] >= 4294000000);
   const code = String(random[0] % 1000000).padStart(6, "0");
   const challengeId = await ctx.runMutation(internal.websiteMembers.beginOtp, { phone, salt, codeHash: await otpHash(salt, code) });
-  const sent = await submitMnotifySms(phone, `BESTBRYT sign-in code: ${code}. Expires in 5 minutes. Never share this code with anyone.`);
+  const sent = await submitMnotifyOtp(phone, code);
   await ctx.runMutation(internal.websiteMembers.finishDelivery, { id: challengeId, success: sent.success });
-  if (!sent.success) fail("Your SMS code could not be confirmed. Please wait a minute before trying again or contact our team.");
+  if (!sent.success) {
+    console.warn("Website OTP provider result", { status: sent.status, diagnostic: sent.error });
+    fail(sent.status === "failed" ? "SMS sign-in is temporarily unavailable. Our team needs to check the SMS provider settings." : "Your SMS code could not be confirmed. Please wait a minute before trying again or contact our team.");
+  }
   return { challengeId, expiresIn: 300 };
 } });
 export const challenge = internalQuery({ args: { id: v.id("website_otp") }, handler: (ctx, args) => ctx.db.get("website_otp", args.id) });
@@ -218,3 +222,5 @@ export const cleanupCredentials = internalMutation({ args: {}, handler: async ct
   for (const row of codes) await ctx.db.delete("website_otp", row._id);
   for (const row of sessions) await ctx.db.delete("website_sessions", row._id);
 } });
+
+export const providerReadiness = internalAction({ args: {}, handler: async () => ({ ...await inspectMnotifyOtp(), otpSecretValid: (process.env.WEBSITE_OTP_SECRET ?? "").length >= 32, membersEnabled: process.env.WEBSITE_MEMBERS_ENABLED === "true" }) });
