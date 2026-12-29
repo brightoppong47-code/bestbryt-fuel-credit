@@ -11,10 +11,10 @@ Full Backup includes both new tables and validates photo/user references on rest
 ## Release sequence
 
 1. Keep `WEBSITE_APPLICATIONS_ENABLED` unset or `false` while reviewing and testing. All tests use convex-test and dummy records, not the production database.
-2. Create verified production backups in Convex and AppDeploy. Inventory historical AppDeploy application/customer/transaction records and photo files. The GitHub source archive is not a data backup. Do not insert the old website's financial records into this database without a reviewed mapping and reconciliation.
+2. Create a verified backup of the existing Convex production database. The owner confirmed all business records are in the existing Fuel App, so this release requires no historical AppDeploy data import. Keep the old website source archive for recovery.
 3. Review the additive schema and both website pull requests. Deploy this backend first with intake disabled, then deploy the Fuel App frontend so its owner can see Website Applications. Existing credentials and branch rules continue to apply.
-4. Verify the actual staff portal URL and the production deployment URL before website cutover. The existing Pages workflow currently identifies `https://blissful-hawk-149.convex.cloud` as production.
+4. Verify the staff portal at `https://fuel.bestbrytventures.com/` and the backend connection before website cutover. The existing Pages workflow identifies `https://blissful-hawk-149.convex.cloud` as production.
 5. After production backend verification, set `WEBSITE_APPLICATIONS_ENABLED=true` in that Convex deployment and enable intake in the public website's `website/config.mjs`. Never put a deployment key in the public website.
 6. Publish the approved website artifact, then connect bestbrytventures.com in GitHub Pages and update only the apex/www DNS records required by GitHub. Keep other application subdomains intact.
 
-Until historical records are reconciled, retain the AppDeploy application and its data for access and recovery. No AppDeploy export/import, production deployment, environment change or DNS edit is performed by this PR.
+Retain the original AppDeploy application until the new public site is verified. No AppDeploy export/import, production deployment, environment change or DNS edit is performed by this PR.
