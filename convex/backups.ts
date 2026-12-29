@@ -5,7 +5,9 @@ import type { Id } from "./_generated/dataModel";
 import { BACKUP_RECORD_LIMIT as limit, BACKUP_BYTE_LIMIT, BACKUP_LIMIT_MESSAGE } from "../shared/backupLimits";
 
 // Credentials, logins and integration secrets are deliberately never exported.
-export const tables = ["branches", "drivers", "transactions", "payments", "transaction_adjustments", "branch_cash_counts", "collection_handovers", "collection_reconciliation_events", "eod_reports", "complaints", "message_logs", "app_settings", "smart_trading_counters", "smart_trading_requests"] as const;
+const legacyTables = ["branches", "drivers", "transactions", "payments", "transaction_adjustments", "branch_cash_counts", "collection_handovers", "collection_reconciliation_events", "eod_reports", "complaints", "message_logs", "app_settings", "smart_trading_counters", "smart_trading_requests"] as const;
+const websiteTables = ["website_applications", "website_application_events"] as const;
+export const tables = [...legacyTables, ...websiteTables] as const;
 type Table = typeof tables[number];
 function fail(message: string): never { throw new ConvexError(message); }
 const tradingDeliveryFields = ["deliveryStatus", "nextAttemptAt", "attempts", "deliveredAt", "lastError", "nextActivityAt", "lastActivityHash", "activityError"] as const;
@@ -21,7 +23,8 @@ const references: Record<string, string> = {
   createdBy: "users", registeredBy: "users", reportedBy: "users", resolvedBy: "users", updatedBy: "users",
   penaltyPausedBy: "users", paidBy: "users", issuedBy: "users", actorId: "users", recordedBy: "users",
   reconciledBy: "users", staffId: "users", verifiedBy: "users", submittedBy: "users", sentBy: "users",
-  photoStorageId: "_storage", logoStorageId: "_storage",
+  photoStorageId: "_storage", logoStorageId: "_storage", selfieStorageId: "_storage",
+  applicationId: "website_applications", reviewedBy: "users",
 };
 
 export const download = query({
@@ -54,7 +57,14 @@ export const restore = mutation({
     }
     const sourceOwner = typeof backup.manifest.sourceOwnerId === "string" ? ctx.db.normalizeId("users", backup.manifest.sourceOwnerId) : null;
     if (!sourceOwner || !(await ctx.db.get(sourceOwner))) fail("This backup belongs to another database. Contact support to migrate it.");
-    if (Object.keys(backup.data).length !== tables.length || Object.keys(backup.data).some(t => !tables.includes(t as Table))) fail("Backup tables are incomplete or unsupported.");
+    if (legacyTables.some(t => !Array.isArray(backup.data[t])) || Object.keys(backup.data).some(t => !tables.includes(t as Table))) fail("Backup tables are incomplete or unsupported.");
+    // Older Full Backups remain valid only while no website records would be lost.
+    for (const table of websiteTables) {
+      if (backup.data[table] === undefined) {
+        if (await ctx.db.query(table).first()) fail("This backup predates your website applications. Download a fresh Full Backup before restoring. No data has been changed.");
+        backup.data[table] = [];
+      }
+    }
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const data = backup.data as Record<Table, any[]>;
     const ids = new Map<string, { table: Table; id: string }>();
@@ -269,3 +279,4 @@ export const restore = mutation({
     return { records: count, retainedHistoricalLinks: retainedLinks.size, preservedTradingRequests: newerTradingRequests.length, recoveredTradingCredits: recoveredCreditSources.size };
   },
 });
+

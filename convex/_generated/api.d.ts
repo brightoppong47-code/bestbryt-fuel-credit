@@ -48,6 +48,7 @@ import type * as team from "../team.js";
 import type * as transactionAdjustments from "../transactionAdjustments.js";
 import type * as transactions from "../transactions.js";
 import type * as users from "../users.js";
+import type * as websiteApplications from "../websiteApplications.js";
 
 import type {
   ApiFromModules,
@@ -96,6 +97,7 @@ declare const fullApi: ApiFromModules<{
   transactionAdjustments: typeof transactionAdjustments;
   transactions: typeof transactions;
   users: typeof users;
+  websiteApplications: typeof websiteApplications;
 }>;
 
 /**
@@ -125,3 +127,4 @@ export declare const internal: FilterApi<
 >;
 
 export declare const components: {};
+

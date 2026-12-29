@@ -1,0 +1,27 @@
+name: Validate website applications integration
+on:
+  push:
+    branches: [feature/website-applications]
+  pull_request:
+    paths: ['convex/websiteApplications*', 'convex/schema.ts', 'convex/backups.ts', 'src/pages/website-applications/**', '.github/workflows/validate-website-integration.yml']
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      VITE_CONVEX_URL: https://test.invalid
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.30.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm test
+      - run: pnpm exec tsc --noEmit -p convex/tsconfig.json
+      - run: pnpm build
