@@ -1,0 +1,78 @@
+name: Validate role dashboards
+on:
+  push:
+    branches:
+      - feature/role-dashboards
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  validate:
+    if: github.ref == 'refs/heads/feature/role-dashboards'
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [22, 24]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Run isolated automated tests
+        env:
+          VITE_CONVEX_URL: https://test.invalid
+        run: pnpm test
+      - run: pnpm exec tsc --noEmit -p convex/tsconfig.json
+      - name: Build development frontend
+        env:
+          VITE_CONVEX_URL: https://test.invalid
+        run: pnpm build
+
+  browser:
+    if: github.ref == 'refs/heads/feature/role-dashboards'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Install isolated browser test runner
+        run: pnpm add --save-dev --ignore-scripts --save-exact @playwright/test@1.58.2
+      - name: Install Chromium
+        run: pnpm exec playwright install chromium --with-deps
+      - name: Check desktop and phone interfaces with dummy data
+        env:
+          VITE_CONVEX_URL: https://test.invalid
+        run: pnpm exec playwright test --config tests/admin-browser/playwright.config.mjs
+      - name: Keep browser evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: admin-settings-browser-evidence
+          path: |
+            admin-browser-report/
+            admin-browser-results/
+          if-no-files-found: ignore
+          retention-days: 7
+
+  release-workflow:
+    if: github.ref == 'refs/heads/feature/role-dashboards'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate release workflow syntax and dependencies
+        run: docker run --rm -v "$PWD:/repo" -w /repo rhysd/actionlint:1.7.7 -shellcheck= -pyflakes= .github/workflows/pages.yml .github/workflows/backend.yml .github/workflows/validate-team-migration.yml .github/workflows/validate-role-dashboards.yml

@@ -30,6 +30,15 @@ function queryValue(key:string,args:any={}):any{
   if(key==="appSettings:getAppSettings")return {accountCreationEnabled:true,interestRatePercent:10};
   if(key==="accountAdmin:listAccountLogs")return state.logs.filter(log=>log.userId===args.userId);
   if(key==="team:report")return {complete:true,creditCount:0,principalIssued:0,paymentCount:0,principalRecovered:0,interestCollected:0,penaltiesCollected:0,totalPayments:0,upfrontInterest:0,totalCollections:0,customersCreated:0,editsRecorded:0,deletionsRecorded:0,otherDeletionOperations:0,bulkDeletionOperations:0,loginCount:0,unallocated:0,unknownBranch:0};
+  if(key==="transactions:getRoleDashboard"){
+    const global=currentRole==="owner"||currentRole==="financial_officer";
+    const branches=global?state.branches:currentRole==="risk_manager"?state.branches.slice(0,2):state.branches.slice(0,1);
+    return {role:currentRole,branches,hasScope:true,scopeLabel:args.branchId?branches.find(b=>b._id===args.branchId)?.name:global?"All branches":branches.map(b=>b.name).join(", "),
+      generatedAt:new Date().toISOString(),customers:{total:3,active:2,inactive:1,owing:2,overdue:1,dueToday:1,registeredToday:1},
+      personalCustomers:{total:2,active:1,inactive:1},balances:{outstandingGhs:190,overdueGhs:100,dueTodayGhs:40,openCredits:3},
+      today:{creditsCount:205,creditsGhs:205,repaymentsCount:1,repaymentsGhs:10},
+      attention:[{driverId:"dummy",name:"A very long training customer name for mobile layout",accountNumber:"NOR000001",branchName:"North",remainingGhs:150,overdue:true,earliestDueAt:"2026-12-29"}]};
+  }
   throw new Error("Unconfigured isolated query: "+key);
 }
 async function mutate(key:string,args:any={}){
@@ -52,3 +61,7 @@ export const useAction=useMutation;
 export function useConvex(){return {query:async(ref:any,args:any)=>queryValue(name(ref),args)};}
 export function usePaginatedQuery(ref:any,args:any,_options:any){observed();const key=name(ref);if(!["team:timeline","team:accountAudit","team:historicalRecords"].includes(key))throw new Error("Unconfigured isolated paginated query: "+key);return {results:key==="team:accountAudit"?state.logs:[],status:"Exhausted",loadMore:()=>{}};}
 (window as any).__fuelHarness={state,notify};
+
+export const Authenticated=({children}:any)=>children;
+export const Unauthenticated=()=>null;
+export const AuthLoading=()=>null;

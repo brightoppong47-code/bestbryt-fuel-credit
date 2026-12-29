@@ -274,7 +274,8 @@ export default defineSchema({
   })
     .index("by_transaction", ["transactionId"])
     .index("by_driver", ["driverId"])
-    .index("by_recorder_date", ["recordedBy", "recordedAt"]),
+    .index("by_recorder_date", ["recordedBy", "recordedAt"])
+    .index("by_recorded_at", ["recordedAt"]),
 
   // Separate movement of staff-held money to the business. A handover is NOT a customer payment.
   collection_handovers: defineTable({
