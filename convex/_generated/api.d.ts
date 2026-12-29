@@ -49,6 +49,7 @@ import type * as transactionAdjustments from "../transactionAdjustments.js";
 import type * as transactions from "../transactions.js";
 import type * as users from "../users.js";
 import type * as websiteApplications from "../websiteApplications.js";
+import type * as websiteMembers from "../websiteMembers.js";
 
 import type {
   ApiFromModules,
@@ -98,6 +99,7 @@ declare const fullApi: ApiFromModules<{
   transactions: typeof transactions;
   users: typeof users;
   websiteApplications: typeof websiteApplications;
+  websiteMembers: typeof websiteMembers;
 }>;
 
 /**

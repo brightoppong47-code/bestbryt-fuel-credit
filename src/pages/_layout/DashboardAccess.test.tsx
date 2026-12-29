@@ -10,7 +10,7 @@ vi.mock("convex/react",()=>({
  useMutation:()=>mock.heartbeat,
  useQuery:(ref:Parameters<typeof getFunctionName>[0])=>getFunctionName(ref)==="users:getCurrentUserData"
    ? {_id:"test",name:"Training User",role:mock.role,branchId:"north",branchIds:["north"]}
-   : {}
+   : getFunctionName(ref)==="websiteMembers:notifications" ? [] : {}
 }));
 vi.mock("@convex-dev/auth/react",()=>({useAuthActions:()=>({signOut:vi.fn()})}));
 vi.mock("@/hooks/use-app-appearance.ts",()=>({useAppAppearance:()=>({settings:{appIcon:"BB"}})}));
@@ -34,3 +34,4 @@ it("keeps Risk out of credit pages while redirecting to its dashboard",async()=>
  expect(await screen.findByRole("heading",{name:"Dashboard content"})).toBeVisible();
  expect(screen.queryByRole("heading",{name:"Credit content"})).not.toBeInTheDocument();
 });
+

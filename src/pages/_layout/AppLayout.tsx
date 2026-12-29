@@ -48,6 +48,7 @@ type NavItem = {
 };
 
 const ALL_NAV_ITEMS: NavItem[] = [
+  { to: "/online-customers", label: "Online Customers", icon: ClipboardCheck, roles: ["owner", "risk_manager"] },
   { to: "/website-applications", label: "Website Applications", icon: ClipboardList, roles: ["owner"] },
   {
     to: "/",
@@ -212,6 +213,7 @@ function SidebarContent({
     api.users.getCurrentUserData
   );
 
+  const websiteNotices = useQuery(api.websiteMembers.notifications, currentUser && ["owner", "risk_manager"].includes(currentUser.role) ? {} : "skip");
   const navItems = getNavItems(
     currentUser?.role as Role | undefined
   );
@@ -283,6 +285,7 @@ function SidebarContent({
             >
               <Icon className="w-4 h-4 shrink-0" />
               {label}
+              {to === "/online-customers" && !!websiteNotices?.filter(n => !n.readAt).length && <span className="ml-auto rounded-full bg-accent text-accent-foreground px-2 text-xs">{websiteNotices.filter(n => !n.readAt).length}</span>}
             </NavLink>
           )
         )}

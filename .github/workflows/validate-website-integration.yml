@@ -1,9 +1,9 @@
 name: Validate website applications integration
 on:
   push:
-    branches: [feature/website-applications]
+    branches: [feature/website-applications, feature/verified-online-customers]
   pull_request:
-    paths: ['convex/websiteApplications*', 'convex/schema.ts', 'convex/backups.ts', 'src/pages/website-applications/**', '.github/workflows/validate-website-integration.yml']
+    paths: ['convex/websiteApplications*', 'convex/websiteMembers*', 'src/pages/online-customers/**', 'convex/schema.ts', 'convex/backups.ts', 'src/pages/website-applications/**', '.github/workflows/validate-website-integration.yml']
 permissions:
   contents: read
 jobs:
