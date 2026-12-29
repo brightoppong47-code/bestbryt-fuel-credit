@@ -1,0 +1,26 @@
+name: Check online customer SMS configuration
+on:
+  push:
+    branches: [feature/verified-online-customers]
+    paths: ['.github/workflows/check-online-sms-readiness.yml', 'scripts/check-online-sms-readiness.mjs']
+permissions:
+  contents: read
+jobs:
+  readiness:
+    if: github.ref == 'refs/heads/feature/verified-online-customers'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.30.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Check configuration without sending SMS or exposing secrets
+        env:
+          CONVEX_DEPLOY_KEY: ${{ secrets.CONVEX_DEPLOY_KEY }}
+        run: node scripts/check-online-sms-readiness.mjs
