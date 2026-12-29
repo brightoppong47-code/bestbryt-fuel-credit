@@ -4,6 +4,25 @@ import { v } from "convex/values";
 
 export default defineSchema({
   ...authTables,
+  // Public requests await owner review; they never issue fuel or create debt.
+  website_applications: defineTable({
+    requestId: v.string(), payloadHash: v.string(), reference: v.string(),
+    fullName: v.string(), phone: v.string(), businessName: v.string(),
+    vehicleType: v.string(), vehicleNumber: v.string(), location: v.string(),
+    gpsAddress: v.string(), gpsLatitude: v.optional(v.number()),
+    gpsLongitude: v.optional(v.number()), gpsAccuracy: v.optional(v.number()),
+    creditAmount: v.number(), fuelFrequency: v.string(), notes: v.string(),
+    selfieStorageId: v.id("_storage"), consentAt: v.number(),
+    status: v.union(v.literal("pending"), v.literal("approved"), v.literal("rejected")),
+    submittedAt: v.number(), reviewedAt: v.optional(v.number()),
+    reviewedBy: v.optional(v.id("users")), reviewNote: v.optional(v.string()),
+  }).index("by_request", ["requestId"])
+    .index("by_status_time", ["status", "submittedAt"])
+    .index("by_phone_time", ["phone", "submittedAt"]),
+  website_application_events: defineTable({
+    applicationId: v.id("website_applications"), actorId: v.id("users"),
+    previousStatus: v.string(), status: v.string(), note: v.string(), occurredAt: v.number(),
+  }).index("by_application", ["applicationId"]),
   users: defineTable({
     tokenIdentifier: v.string(),
     loginMethod: v.optional(v.literal("password")),
@@ -365,3 +384,4 @@ export default defineSchema({
     logoStorageId: v.optional(v.id("_storage")),
   }).index("by_key", ["key"]),
 });
+

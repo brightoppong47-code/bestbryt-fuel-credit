@@ -21,6 +21,7 @@ import RiskManagerPage from "./pages/risk/page.tsx";
 import MessagesPage from "./pages/messages/page.tsx";
 import EodPage from "./pages/eod/page.tsx";
 import PwaInstallBanner from "./components/PwaInstallBanner.tsx";
+import WebsiteApplicationsPage from "./pages/website-applications/page.tsx";
 
 export default function App() {
   useServiceWorker();
@@ -43,6 +44,7 @@ export default function App() {
             <Route path="/handovers" element={<CollectionHandoverPage />} />
             <Route path="/settings" element={<SettingsPage />} />
             <Route path="/team" element={<TeamPage />} />
+            <Route path="/website-applications" element={<WebsiteApplicationsPage />} />
             <Route path="/risk" element={<RiskManagerPage />} />
             <Route path="/messages" element={<MessagesPage />} />
             <Route path="/eod" element={<EodPage />} />
@@ -54,3 +56,4 @@ export default function App() {
     </DefaultProviders>
   );
 }
+

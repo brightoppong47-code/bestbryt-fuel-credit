@@ -48,6 +48,7 @@ type NavItem = {
 };
 
 const ALL_NAV_ITEMS: NavItem[] = [
+  { to: "/website-applications", label: "Website Applications", icon: ClipboardList, roles: ["owner"] },
   {
     to: "/",
     label: "Dashboard",
@@ -576,3 +577,4 @@ export default function AuthenticatedLayout() {
     </>
   );
 }
+
