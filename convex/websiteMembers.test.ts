@@ -93,6 +93,11 @@ it("notifies owner and assigned risk only; rejects unverified requests then allo
   await expect(owner.mutation(api.websiteMembers.completeFuelRequest, { requestId: result.reference, status: "rejected", note: "Stale" })).rejects.toThrow("already");
   const second = await t.mutation(api.websiteMembers.requestFuel, { ...request, requestId: crypto.randomUUID() });
   await expect(owner.mutation(api.websiteMembers.completeFuelRequest, { requestId: second.reference, status: "fulfilled", transactionId: credit, note: "Reused credit" })).rejects.toThrow("already linked");
+  expect((await t.query(api.websiteMembers.myProfile, token)).latestRequest).toMatchObject({ status: "pending", reference: second.reference });
+  await owner.mutation(api.websiteMembers.completeFuelRequest, { requestId: second.reference, status: "rejected", note: "Customer cancelled" });
+  expect((await t.query(api.websiteMembers.myProfile, token)).latestRequest).toMatchObject({ status: "rejected", note: "Customer cancelled" });
+  await t.run(ctx => ctx.db.patch("branches", ids.branch, { isActive: false }));
+  await expect(t.mutation(api.websiteMembers.requestFuel, { ...request, requestId: crypto.randomUUID() })).rejects.toThrow("not accepting");
   expect(await t.run(ctx => ctx.db.query("transactions").collect())).toHaveLength(1);
   const backup = await owner.query(api.backups.download, {});
   expect(backup.data.website_members).toHaveLength(1); expect(backup.data).not.toHaveProperty("website_sessions"); expect(backup.data).not.toHaveProperty("website_otp");

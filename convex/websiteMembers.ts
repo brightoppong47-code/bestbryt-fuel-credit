@@ -85,7 +85,8 @@ const profileFields = { fullName: v.string(), vehicleType: v.string(), vehicleNu
 export const publicBranches = query({ args: {}, handler: async ctx => (await ctx.db.query("branches").take(200)).filter(row => row.isActive).map(row => ({ id: row._id, name: row.name })) });
 export const myProfile = query({ args: { sessionToken: v.string() }, handler: async (ctx, args) => {
   const member = await customer(ctx, args.sessionToken);
-  return { status: member.status, phone: member.phone, fullName: member.fullName, reviewNote: member.reviewNote };
+  const latest = await ctx.db.query("website_fuel_requests").withIndex("by_member", q => q.eq("memberId", member._id)).order("desc").first();
+  return { status: member.status, phone: member.phone, fullName: member.fullName, reviewNote: member.reviewNote, latestRequest: latest ? { reference: latest._id, status: latest.status, amountGhs: latest.amountGhs, note: latest.reviewNote } : null };
 } });
 export const logout = mutation({ args: { sessionToken: v.string() }, handler: async (ctx, args) => {
   const digest = await hash(args.sessionToken);
@@ -144,6 +145,7 @@ export const requestFuel = mutation({ args: { sessionToken: v.string(), requestI
   enabled();
   const member = await customer(ctx, args.sessionToken);
   if (member.status !== "verified" || !member.driverId || !member.branchId) fail("Your account must be verified by admin or your assigned Risk Manager before requesting fuel.");
+  if (!(await ctx.db.get("branches", member.branchId))?.isActive) fail("Your branch is not accepting online fuel requests. Please contact our team.");
   const driver = await ctx.db.get("drivers", member.driverId);
   if (!driver?.isActive || driver.branchId !== member.branchId || ghanaSmsPhone(driver.phone) !== member.phone) fail("Your customer record needs review. Please contact your branch.");
   if (!/^[a-f0-9-]{36}$/i.test(args.requestId) || !Number.isFinite(args.amountGhs) || args.amountGhs <= 0 || args.amountGhs > 1000000 || Math.abs(args.amountGhs * 100 - Math.round(args.amountGhs * 100)) > 0.000001) fail("Enter a valid fuel amount.");
