@@ -5,7 +5,7 @@ import { modules } from "./test.setup";
 import { api, internal } from "./_generated/api";
 import { asPasswordUser } from "./testAuth.helper";
 const sms = vi.hoisted(() => ({ send: vi.fn() }));
-vi.mock("./lib/mnotifySms", async original => ({ ...await original<typeof import("./lib/mnotifySms")>(), submitMnotifySms: sms.send }));
+vi.mock("./lib/mnotifyOtp", async original => ({ ...await original<typeof import("./lib/mnotifyOtp")>(), submitMnotifyOtp: sms.send }));
 beforeEach(() => { vi.stubEnv("WEBSITE_MEMBERS_ENABLED", "true"); vi.stubEnv("WEBSITE_OTP_SECRET", "test-only-secret-000000000000000000000000"); sms.send.mockReset().mockResolvedValue({ success: true, status: "submitted" }); });
 afterEach(() => vi.unstubAllEnvs());
 async function setup() {

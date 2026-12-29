@@ -20,3 +20,11 @@ A verified customer can submit a fuel amount to the branch request queue. These 
 6. Verify an authorized phone sign-in and review flow without issuing test debt. SMS delivery uses the existing mNotify balance and sender approval.
 
 The public portal flag is prepared for activation in the website PR. Keep that PR unmerged until backend configuration and deployment are ready. The backend defaults to disabled until WEBSITE_MEMBERS_ENABLED is explicitly set to true. No production SMS or business records are used by automated validation. The existing GitHub deployment key cannot read environment settings; check their presence through the authorized Convex dashboard instead of widening its permissions.
+
+## mNotify OTP delivery
+
+Customer sign-in uses mNotify's dedicated `/api/send/otp` endpoint. The sender must be approved for OTP traffic; an approved regular SMS sender alone is insufficient. Set `MNOTIFY_OTP_SENDER_ID` to a separately approved OTP sender if needed. Ordinary Fuel App notifications continue using `MNOTIFY_SENDER_ID` and the existing normal SMS helper.
+
+Official provider documentation: https://readthedocs.mnotify.com/ (Sender ID Registration, Check Sender ID Status, SMS OTP and Check SMS Balance).
+
+The internal `websiteMembers:providerReadiness` action checks the configured sender's approval/OTP status and SMS balance using read-only provider endpoints. It sends no messages, modifies no provider settings, and returns no API keys, codes, recipients or raw provider messages. OTP failure logs include only sanitized status and numeric provider response details. Sending remains a single attempt with no automatic fallback to normal SMS and no automatic retry.
