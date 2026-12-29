@@ -34,7 +34,7 @@ it("shows applicant details and requires a note before recording a review", asyn
 it("clears open personal details when changing the status filter and loads more in bounded pages", () => {
   render(<MemoryRouter><Page /></MemoryRouter>);
   fireEvent.click(screen.getByRole("button", { name: /Kojo Driver/ }));
-  fireEvent.click(screen.getByRole("button", { name: "Approved", exact: true }));
+  fireEvent.click(screen.getByRole("button", { name: /^Approved$/ }));
   expect(screen.queryByRole("img", { name: "Applicant verification selfie" })).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "Load more" }));
   expect(mocks.loadMore).toHaveBeenCalledWith(20);
