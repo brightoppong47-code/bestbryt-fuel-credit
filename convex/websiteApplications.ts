@@ -53,6 +53,7 @@ export const commitSubmission = internalMutation({
 export const submit = action({
   args: { ...fields, requestId: v.string(), selfieDataUrl: v.string(), consent: v.boolean(), verificationConsent: v.boolean(), companyWebsite: v.optional(v.string()) },
   handler: async (ctx, args): Promise<{ reference: string }> => {
+    if (process.env.WEBSITE_MEMBERS_ENABLED === "true") fail("Please sign in with an SMS code and complete customer verification before requesting fuel online.");
     if (process.env.WEBSITE_APPLICATIONS_ENABLED !== "true") fail("Online applications are not available yet. Please contact our team.");
     if (args.companyWebsite || !args.consent || !args.verificationConsent) fail("Please confirm the application and verification consent.");
     if (!/^[a-f0-9-]{36}$/i.test(args.requestId)) fail("Please refresh the page and try again.");

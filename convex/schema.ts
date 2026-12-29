@@ -4,6 +4,22 @@ import { v } from "convex/values";
 
 export default defineSchema({
   ...authTables,
+  website_members: defineTable({
+    phone: v.string(), status: v.union(v.literal("new"), v.literal("pending"), v.literal("verified"), v.literal("rejected")),
+    fullName: v.optional(v.string()), vehicleType: v.optional(v.string()), vehicleNumber: v.optional(v.string()),
+    location: v.optional(v.string()), gpsAddress: v.optional(v.string()), gpsLatitude: v.optional(v.number()), gpsLongitude: v.optional(v.number()), gpsAccuracy: v.optional(v.number()),
+    branchId: v.optional(v.id("branches")), selfieStorageId: v.optional(v.id("_storage")),
+    driverId: v.optional(v.id("drivers")), consentAt: v.optional(v.number()), submittedAt: v.optional(v.number()),
+    reviewedBy: v.optional(v.id("users")), reviewedAt: v.optional(v.number()), reviewNote: v.optional(v.string()), profileHash: v.optional(v.string()),
+  }).index("by_phone", ["phone"]).index("by_status", ["status"]).index("by_branch_status", ["branchId", "status"]),
+  website_otp: defineTable({ phone: v.string(), codeHash: v.string(), salt: v.string(), expiresAt: v.number(), createdAt: v.number(), attempts: v.number(), consumed: v.boolean(), delivery: v.string() })
+    .index("by_phone_time", ["phone", "createdAt"]).index("by_time", ["createdAt"]),
+  website_sessions: defineTable({ memberId: v.id("website_members"), tokenHash: v.string(), expiresAt: v.number(), revoked: v.boolean() }).index("by_token", ["tokenHash"]).index("by_member", ["memberId"]).index("by_expiry", ["expiresAt"]),
+  website_notifications: defineTable({ recipientId: v.id("users"), memberId: v.id("website_members"), branchId: v.id("branches"), kind: v.string(), createdAt: v.number(), readAt: v.optional(v.number()) })
+    .index("by_recipient", ["recipientId"]).index("by_member", ["memberId"]),
+  website_member_reviews: defineTable({ memberId: v.id("website_members"), actorId: v.id("users"), status: v.string(), note: v.string(), occurredAt: v.number(), driverId: v.optional(v.id("drivers")) }).index("by_member", ["memberId"]),
+  website_fuel_requests: defineTable({ memberId: v.id("website_members"), driverId: v.id("drivers"), branchId: v.id("branches"), requestId: v.string(), amountGhs: v.number(), status: v.union(v.literal("pending"), v.literal("fulfilled"), v.literal("rejected")), createdAt: v.number(), transactionId: v.optional(v.id("transactions")), reviewedBy: v.optional(v.id("users")), reviewNote: v.optional(v.string()), reviewedAt: v.optional(v.number()) })
+    .index("by_member", ["memberId"]).index("by_branch", ["branchId"]).index("by_request", ["memberId", "requestId"]).index("by_transaction", ["transactionId"]),
   // Public requests await owner review; they never issue fuel or create debt.
   website_applications: defineTable({
     requestId: v.string(), payloadHash: v.string(), reference: v.string(),

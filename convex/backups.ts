@@ -6,7 +6,7 @@ import { BACKUP_RECORD_LIMIT as limit, BACKUP_BYTE_LIMIT, BACKUP_LIMIT_MESSAGE }
 
 // Credentials, logins and integration secrets are deliberately never exported.
 const legacyTables = ["branches", "drivers", "transactions", "payments", "transaction_adjustments", "branch_cash_counts", "collection_handovers", "collection_reconciliation_events", "eod_reports", "complaints", "message_logs", "app_settings", "smart_trading_counters", "smart_trading_requests"] as const;
-const websiteTables = ["website_applications", "website_application_events"] as const;
+const websiteTables = ["website_applications", "website_application_events", "website_members", "website_notifications", "website_member_reviews", "website_fuel_requests"] as const;
 export const tables = [...legacyTables, ...websiteTables] as const;
 type Table = typeof tables[number];
 function fail(message: string): never { throw new ConvexError(message); }
@@ -25,6 +25,7 @@ const references: Record<string, string> = {
   reconciledBy: "users", staffId: "users", verifiedBy: "users", submittedBy: "users", sentBy: "users",
   photoStorageId: "_storage", logoStorageId: "_storage", selfieStorageId: "_storage",
   applicationId: "website_applications", reviewedBy: "users",
+  memberId: "website_members", recipientId: "users",
 };
 
 export const download = query({
