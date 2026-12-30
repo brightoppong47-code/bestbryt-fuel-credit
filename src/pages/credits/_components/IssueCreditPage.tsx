@@ -119,12 +119,13 @@ export default function IssueCreditPage() {
       navigate(`/credits/${txId}`);
     } catch (err) {
       if (err instanceof ConvexError) {
-        const data = err.data as { code: string; message: string };
-        if (data.code === "FORBIDDEN" && data.message.includes("arrears")) {
+        const data = err.data as { code?: string; message?: string };
+        const message = typeof err.data === "string" ? err.data : data.message || "Could not issue this fuel credit.";
+        if (data.code === "FORBIDDEN" && message.includes("arrears")) {
           // Show inline block — don't use toast for a rule the user needs to act on
-          setArrearsBlock(data.message);
+          setArrearsBlock(message);
         } else {
-          toast.error(data.message);
+          toast.error(message);
         }
       } else {
         toast.error("Failed to issue credit.");

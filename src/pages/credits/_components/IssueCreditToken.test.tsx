@@ -3,6 +3,8 @@ import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { getFunctionName } from "convex/server";
 import { beforeEach, expect, it, vi } from "vitest";
 import Page from "./IssueCreditPage";
+import { ConvexError } from "convex/values";
+import { toast } from "sonner";
 const mock = vi.hoisted(() => ({ role: "branch_secretary", issue: vi.fn(), tokenLookup: vi.fn() }));
 const token = "BBV-AB12-CD34-EF56-7890";
 const details = { requestId: "request1", canIssue: true, amountGhs: 200, customer: { id: "driver1" }, branch: { name: "Swedru" } };
@@ -37,4 +39,12 @@ it("prevents a staff account from looking up or issuing an online token", () => 
  mock.role = "staff"; show();
  expect(screen.getByText("Admin or branch secretary access is required to confirm online fuel tokens.")).toBeVisible();
  expect(mock.tokenLookup).not.toHaveBeenCalled(); expect(mock.issue).not.toHaveBeenCalled();
+});
+
+it("shows a server token rejection clearly without navigating to a receipt", async () => {
+ mock.issue.mockRejectedValue(new ConvexError("This token has already been processed and cannot issue fuel.")); show();
+ fireEvent.click(screen.getByRole("button", { name: /Collect Interest First/ }));
+ fireEvent.click(screen.getByRole("button", { name: /Issue Credit/ }));
+ await waitFor(() => expect(toast.error).toHaveBeenCalledWith("This token has already been processed and cannot issue fuel."));
+ expect(screen.queryByText("Issued receipt")).toBeNull();
 });
