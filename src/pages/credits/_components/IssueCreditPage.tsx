@@ -1,7 +1,7 @@
 import { useState, useEffect } from "react";
 import { useMutation, useQuery, usePaginatedQuery } from "convex/react";
 import { api } from "@/convex/_generated/api.js";
-import { useNavigate, useSearchParams } from "react-router-dom";
+import { useNavigate, useSearchParams, useLocation } from "react-router-dom";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
@@ -37,6 +37,11 @@ function fmt(n: number) {
 
 export default function IssueCreditPage() {
   const navigate = useNavigate();
+  const location = useLocation();
+  const websiteFuelToken = typeof location.state?.websiteFuelToken === "string" ? location.state.websiteFuelToken as string : undefined;
+  const actor = useQuery(api.users.getCurrentUserData);
+  const tokenAccess = actor?.role === "owner" || actor?.role === "branch_secretary";
+  const tokenDetails = useQuery(api.websiteMembers.lookupFuelToken, websiteFuelToken && tokenAccess ? { token: websiteFuelToken } : "skip");
   const [searchParams] = useSearchParams();
   const preselectedDriverId = searchParams.get("driverId");
 
@@ -62,8 +67,18 @@ export default function IssueCreditPage() {
     register,
     handleSubmit,
     watch,
+    setValue,
     formState: { errors, isSubmitting },
   } = useForm<FormValues>({ resolver: zodResolver(schema) });
+
+  useEffect(() => {
+    if (tokenDetails) {
+      setSelectedDriverId(tokenDetails.customer.id);
+      setValue("fuelAmountGhs", tokenDetails.amountGhs.toFixed(2));
+      setInterestCollected(false);
+      setArrearsBlock(null);
+    }
+  }, [tokenDetails?.requestId, setValue]);
 
   const amountRaw = watch("fuelAmountGhs");
   const amount = parseFloat(amountRaw) || 0;
@@ -93,6 +108,7 @@ export default function IssueCreditPage() {
     setArrearsBlock(null);
     try {
       const txId = await issueCredit({
+        ...(websiteFuelToken ? { websiteFuelToken } : {}),
         driverId: selectedDriverId as Id<"drivers">,
         fuelAmountGhs: parseFloat(values.fuelAmountGhs),
         interestCollectedUpfront: interestCollected,
@@ -103,18 +119,23 @@ export default function IssueCreditPage() {
       navigate(`/credits/${txId}`);
     } catch (err) {
       if (err instanceof ConvexError) {
-        const data = err.data as { code: string; message: string };
-        if (data.code === "FORBIDDEN" && data.message.includes("arrears")) {
+        const data = err.data as { code?: string; message?: string };
+        const message = typeof err.data === "string" ? err.data : data.message || "Could not issue this fuel credit.";
+        if (data.code === "FORBIDDEN" && message.includes("arrears")) {
           // Show inline block — don't use toast for a rule the user needs to act on
-          setArrearsBlock(data.message);
+          setArrearsBlock(message);
         } else {
-          toast.error(data.message);
+          toast.error(message);
         }
       } else {
         toast.error("Failed to issue credit.");
       }
     }
   };
+
+  if (websiteFuelToken && actor && !tokenAccess) return <p className="p-6">Admin or branch secretary access is required to confirm online fuel tokens.</p>;
+  if (websiteFuelToken && tokenDetails === undefined) return <p className="p-6">Checking fuel request token…</p>;
+  if (websiteFuelToken && (!tokenDetails || !tokenDetails.canIssue)) return <div className="p-6 space-y-3"><p>This token is unavailable or already processed. Review it on the Fuel Request Tokens page.</p><Link to="/fuel-request-tokens" className="underline">Check fuel token</Link></div>;
 
   return (
     <div className="p-4 md:p-6 max-w-xl mx-auto space-y-5 pb-10">
@@ -130,6 +151,7 @@ export default function IssueCreditPage() {
 
       <form onSubmit={handleSubmit(onSubmit)} className="space-y-5">
         <p className="text-sm text-muted-foreground">Issuing fuel automatically sends the driver’s fuel amount to Smart Trading.</p>
+        {websiteFuelToken && tokenDetails && <div className="rounded-xl border p-4 space-y-1"><p className="font-semibold">Online fuel request confirmed</p><p className="font-mono break-all">{websiteFuelToken}</p><p>{tokenDetails.branch.name} · GH₵ {fmt(tokenDetails.amountGhs)}</p><p className="text-sm text-muted-foreground">Customer and amount are fixed to this token.</p></div>}
         {/* Driver selection */}
         <Card>
           <CardHeader>
@@ -150,13 +172,13 @@ export default function IssueCreditPage() {
                     <p className="text-xs text-muted-foreground font-mono">{selectedDriver.accountNumber}</p>
                   </div>
                 </div>
-                <button
+                {!websiteFuelToken && <button
                   type="button"
                   onClick={() => { handleDriverChange(""); }}
                   className="text-xs text-muted-foreground hover:text-destructive shrink-0"
                 >
                   Change
-                </button>
+                </button>}
               </div>
             ) : (
               <div className="space-y-2">
@@ -211,6 +233,7 @@ export default function IssueCreditPage() {
               <div className="relative">
                 <span className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground font-medium text-sm">GHS</span>
                 <Input
+                  readOnly={!!websiteFuelToken}
                   id="fuelAmountGhs"
                   placeholder="0.00"
                   className="pl-12 text-lg font-semibold"
@@ -370,3 +393,4 @@ function usePaginatedDriverSearch(search: string) {
   );
   return { results: results ?? [] };
 }
+

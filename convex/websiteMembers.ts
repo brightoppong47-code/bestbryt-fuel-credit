@@ -4,9 +4,11 @@ import { action, internalAction, internalMutation, internalQuery, mutation, quer
 import type { QueryCtx, MutationCtx } from "./_generated/server";
 import type { Id } from "./_generated/dataModel";
 import { internal } from "./_generated/api";
-import { requireRiskManagerOrOwner, canAccessBranch, assignedBranchIds } from "./helpers";
+import { requireRiskManagerOrOwner, requireStaff, canAccessBranch, assignedBranchIds } from "./helpers";
 import { ghanaSmsPhone } from "./lib/mnotifySms";
 import { submitMnotifyOtp, inspectMnotifyOtp } from "./lib/mnotifyOtp";
+
+import { assertFuelTokenIssuer, findFuelToken, ensureRequestToken, checkTokenCustomer } from "./lib/websiteFuelTokens";
 
 function fail(message: string): never { throw new ConvexError(message); }
 function enabled() { if (process.env.WEBSITE_MEMBERS_ENABLED !== "true") fail("Online customer accounts are not available yet. Please contact our team."); }
@@ -90,7 +92,7 @@ export const publicBranches = query({ args: {}, handler: async ctx => (await ctx
 export const myProfile = query({ args: { sessionToken: v.string() }, handler: async (ctx, args) => {
   const member = await customer(ctx, args.sessionToken);
   const latest = await ctx.db.query("website_fuel_requests").withIndex("by_member", q => q.eq("memberId", member._id)).order("desc").first();
-  return { status: member.status, phone: member.phone, fullName: member.fullName, reviewNote: member.reviewNote, latestRequest: latest ? { reference: latest._id, status: latest.status, amountGhs: latest.amountGhs, note: latest.reviewNote } : null };
+  return { status: member.status, phone: member.phone, fullName: member.fullName, reviewNote: member.reviewNote, latestRequest: latest ? { reference: latest._id, status: latest.status, amountGhs: latest.amountGhs, note: latest.reviewNote, token: latest.status === "pending" ? latest.token : undefined } : null };
 } });
 export const logout = mutation({ args: { sessionToken: v.string() }, handler: async (ctx, args) => {
   const digest = await hash(args.sessionToken);
@@ -154,11 +156,37 @@ export const requestFuel = mutation({ args: { sessionToken: v.string(), requestI
   if (!driver?.isActive || driver.branchId !== member.branchId || ghanaSmsPhone(driver.phone) !== member.phone) fail("Your customer record needs review. Please contact your branch.");
   if (!/^[a-f0-9-]{36}$/i.test(args.requestId) || !Number.isFinite(args.amountGhs) || args.amountGhs <= 0 || args.amountGhs > 1000000 || Math.abs(args.amountGhs * 100 - Math.round(args.amountGhs * 100)) > 0.000001) fail("Enter a valid fuel amount.");
   const existing = await ctx.db.query("website_fuel_requests").withIndex("by_request", q => q.eq("memberId", member._id).eq("requestId", args.requestId)).unique();
-  if (existing) { if (existing.amountGhs !== args.amountGhs) fail("This request changed. Start a new attempt."); return { reference: existing._id }; }
+  if (existing) { if (existing.amountGhs !== args.amountGhs) fail("This request changed. Start a new attempt."); return { reference: existing._id, token: await ensureRequestToken(ctx, existing), status: existing.status }; }
   if (await ctx.db.query("website_fuel_requests").withIndex("by_member", q => q.eq("memberId", member._id)).filter(q => q.eq(q.field("status"), "pending")).first()) fail("You already have a pending fuel request. Contact your branch.");
   const id = await ctx.db.insert("website_fuel_requests", { memberId: member._id, driverId: member.driverId, branchId: member.branchId, requestId: args.requestId, amountGhs: args.amountGhs, status: "pending", createdAt: Date.now() });
   await notifyReviewers(ctx, member._id, member.branchId, "fuel_request");
-  return { reference: id };
+  const token = await ensureRequestToken(ctx, (await ctx.db.get("website_fuel_requests", id))!);
+  return { reference: id, token, status: "pending" as const };
+} });
+
+// Existing pending requests acquire a token on their customer's next refresh.
+export const ensureFuelToken = mutation({ args: { sessionToken: v.string() }, handler: async (ctx, args) => {
+  enabled();
+  const member = await customer(ctx, args.sessionToken);
+  if (member.status !== "verified") fail("Your account must be verified first.");
+  const request = await ctx.db.query("website_fuel_requests").withIndex("by_member", q => q.eq("memberId", member._id)).filter(q => q.eq(q.field("status"), "pending")).order("desc").first();
+  if (!request) return null;
+  return { reference: request._id, token: await ensureRequestToken(ctx, request) };
+} });
+export const lookupFuelToken = query({ args: { token: v.string() }, handler: async (ctx, args) => {
+  const user = await requireStaff(ctx); assertFuelTokenIssuer(user);
+  const request = await findFuelToken(ctx, args.token, user);
+  if (!request) return null;
+  const { member, driver, branch, eligible } = await checkTokenCustomer(ctx, request);
+  if (!member || !driver || !branch || !canAccessBranch(user, driver.branchId) || !canAccessBranch(user, member.branchId)) return null;
+  const reviewer = member.reviewedBy ? await ctx.db.get("users", member.reviewedBy) : null;
+  return { requestId: request._id, token: request.token!, status: request.status, amountGhs: request.amountGhs, createdAt: request.createdAt, transactionId: request.transactionId, reviewNote: request.reviewNote,
+    canIssue: request.status === "pending" && eligible,
+    customer: { id: driver._id, fullName: driver.fullName, phone: driver.phone, accountNumber: driver.accountNumber, vehicleType: driver.vehicleType, vehiclePlate: driver.vehiclePlate, ghanaCardNumber: driver.ghanaCardNumber, address: driver.address, isActive: driver.isActive },
+    branch: { id: branch._id, name: branch.name },
+    registration: { fullName: member.fullName, vehicleNumber: member.vehicleNumber, location: member.location, gpsAddress: member.gpsAddress, gpsLatitude: member.gpsLatitude, gpsLongitude: member.gpsLongitude, gpsAccuracy: member.gpsAccuracy, status: member.status, reviewedAt: member.reviewedAt, reviewerName: reviewer?.name, reviewNote: member.reviewNote },
+    selfieUrl: member.selfieStorageId ? await ctx.storage.getUrl(member.selfieStorageId) : null,
+  };
 } });
 
 const memberStatus = v.union(v.literal("pending"), v.literal("verified"), v.literal("rejected"));
@@ -207,12 +235,8 @@ export const completeFuelRequest = mutation({ args: { requestId: v.id("website_f
   if (!request || !canAccessBranch(user, request.branchId)) fail("Request unavailable in your branch.");
   if (request.status !== "pending") fail("This request was already processed.");
   const note = clean(args.note, "processing note", 500);
-  if (args.status === "fulfilled") {
-    const tx = args.transactionId ? await ctx.db.get("transactions", args.transactionId) : null;
-    if (!tx || tx.driverId !== request.driverId || tx.issuedBranchId !== request.branchId || Math.round(tx.fuelAmountGhs * 100) !== Math.round(request.amountGhs * 100) || !Number.isFinite(Date.parse(tx.issuedAt)) || Date.parse(tx.issuedAt) < request.createdAt - 60000) fail("Choose the matching credit issued for this customer request.");
-    if (await ctx.db.query("website_fuel_requests").withIndex("by_transaction", q => q.eq("transactionId", tx._id)).first()) fail("This credit is already linked to another online request.");
-  }
-  await ctx.db.patch("website_fuel_requests", request._id, { status: args.status, transactionId: args.status === "fulfilled" ? args.transactionId : undefined, reviewedBy: user._id, reviewNote: note, reviewedAt: Date.now() });
+  if (args.status === "fulfilled") fail("Use the customer's fuel request token on the Fuel Request Tokens page to issue fuel. Fulfilment is recorded automatically.");
+  await ctx.db.patch("website_fuel_requests", request._id, { status: args.status, transactionId: undefined, reviewedBy: user._id, reviewNote: note, reviewedAt: Date.now() });
 } });
 
 // Bounded hourly cleanup retains rate-limit history for a full day.

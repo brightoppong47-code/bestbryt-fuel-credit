@@ -18,8 +18,8 @@ export default defineSchema({
   website_notifications: defineTable({ recipientId: v.id("users"), memberId: v.id("website_members"), branchId: v.id("branches"), kind: v.string(), createdAt: v.number(), readAt: v.optional(v.number()) })
     .index("by_recipient", ["recipientId"]).index("by_member", ["memberId"]),
   website_member_reviews: defineTable({ memberId: v.id("website_members"), actorId: v.id("users"), status: v.string(), note: v.string(), occurredAt: v.number(), driverId: v.optional(v.id("drivers")) }).index("by_member", ["memberId"]),
-  website_fuel_requests: defineTable({ memberId: v.id("website_members"), driverId: v.id("drivers"), branchId: v.id("branches"), requestId: v.string(), amountGhs: v.number(), status: v.union(v.literal("pending"), v.literal("fulfilled"), v.literal("rejected")), createdAt: v.number(), transactionId: v.optional(v.id("transactions")), reviewedBy: v.optional(v.id("users")), reviewNote: v.optional(v.string()), reviewedAt: v.optional(v.number()) })
-    .index("by_member", ["memberId"]).index("by_branch", ["branchId"]).index("by_request", ["memberId", "requestId"]).index("by_transaction", ["transactionId"]),
+  website_fuel_requests: defineTable({ token: v.optional(v.string()), memberId: v.id("website_members"), driverId: v.id("drivers"), branchId: v.id("branches"), requestId: v.string(), amountGhs: v.number(), status: v.union(v.literal("pending"), v.literal("fulfilled"), v.literal("rejected")), createdAt: v.number(), transactionId: v.optional(v.id("transactions")), reviewedBy: v.optional(v.id("users")), reviewNote: v.optional(v.string()), reviewedAt: v.optional(v.number()) })
+    .index("by_member", ["memberId"]).index("by_branch", ["branchId"]).index("by_request", ["memberId", "requestId"]).index("by_transaction", ["transactionId"]).index("by_token", ["token"]).index("by_driver_status", ["driverId", "status"]),
   // Public requests await owner review; they never issue fuel or create debt.
   website_applications: defineTable({
     requestId: v.string(), payloadHash: v.string(), reference: v.string(),

@@ -35,3 +35,9 @@ it("keeps Risk out of credit pages while redirecting to its dashboard",async()=>
  expect(screen.queryByRole("heading",{name:"Credit content"})).not.toBeInTheDocument();
 });
 
+
+it.each(["owner", "staff", "branch_secretary", "risk_manager", "financial_officer"])("limits token navigation for %s to the intended issuers", role => {
+ mock.role=role;show();
+ if (["owner", "branch_secretary"].includes(role)) expect(screen.getByRole("link", { name: "Fuel Request Tokens" })).toHaveAttribute("href", "/fuel-request-tokens");
+ else expect(screen.queryByRole("link", { name: "Fuel Request Tokens" })).toBeNull();
+});

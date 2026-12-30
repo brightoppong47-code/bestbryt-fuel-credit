@@ -111,6 +111,8 @@ export default function CreditsPage() {
         </Button>}
       </div>
 
+      {(user?.role === "owner" || user?.role === "branch_secretary") && <Button asChild variant="outline"><Link to="/fuel-request-tokens">Confirm online fuel token</Link></Button>}
+
       {(user?.role === "owner" || user?.role === "financial_officer") && <div className="space-y-2 max-w-sm">
         <label htmlFor="branch-filter" className="text-sm font-medium">Branch</label>
         <select disabled={!settings?.branchFilteringEnabled} id="branch-filter" className="w-full rounded-md border bg-background px-3 py-2 text-sm" value={branchId ?? ""} onChange={e => setBranchId((e.target.value || undefined) as Id<"branches"> | undefined)}>
@@ -134,3 +136,4 @@ export default function CreditsPage() {
     </div>
   );
 }
+

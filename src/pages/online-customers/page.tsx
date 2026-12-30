@@ -56,24 +56,23 @@ function Details({ memberId }: { memberId: Id<"website_members"> }) {
       <div className="flex flex-wrap gap-2"><button className={button} disabled={busy || !driver || !note.trim()} onClick={() => void decide("verified")}>Verify customer</button><button className={button} disabled={busy || !note.trim()} onClick={() => void decide("rejected")}>Reject registration</button></div>
     </>}
     <p role="status">{message}</p><h3 className="font-semibold">Verification history (latest 50)</h3>{member.reviews.map(r => <p key={r._id}>{r.status} · {r.note} · {new Date(r.occurredAt).toLocaleString("en-GH")}</p>)}
-    <h3 className="font-semibold">Online fuel requests (latest 20)</h3>{member.requests.map(r => <FuelRequest key={r._id} id={r._id} amount={r.amountGhs} status={r.status} credits={member.credits} />)}
+    <h3 className="font-semibold">Online fuel requests (latest 20)</h3>{member.requests.map(r => <FuelRequest key={r._id} id={r._id} amount={r.amountGhs} status={r.status} />)}
     <Link to="/credits" className="underline">Open existing fuel credit operations</Link>
   </article>;
 }
 
-function FuelRequest({ id, amount, status, credits }: { id: Id<"website_fuel_requests">; amount: number; status: string; credits: { id: Id<"transactions">; amount: number; issuedAt: string }[] }) {
+function FuelRequest({ id, amount, status }: { id: Id<"website_fuel_requests">; amount: number; status: string }) {
   const complete = useMutation(api.websiteMembers.completeFuelRequest);
-  const [credit, setCredit] = useState(""), [note, setNote] = useState(""), [busy, setBusy] = useState(false), [message, setMessage] = useState("");
-  async function save(next: "fulfilled" | "rejected") {
+  const [note, setNote] = useState(""), [busy, setBusy] = useState(false), [message, setMessage] = useState("");
+  async function save(next: "rejected") {
     setBusy(true);
-    try { await complete({ requestId: id, status: next, note, ...(next === "fulfilled" ? { transactionId: credit as Id<"transactions"> } : {}) }); setMessage("Request status saved."); }
+    try { await complete({ requestId: id, status: next, note }); setMessage("Request status saved."); }
     catch (error) { setMessage(error instanceof Error ? error.message : "Could not save request."); }
     finally { setBusy(false); }
   }
   return <div className="border rounded p-3 space-y-2"><b>GH₵ {amount.toFixed(2)} · {status}</b>{status === "pending" && <>
-    <p>Issue fuel through the existing credit page first, then link its credit record here.</p>
-    <label className="block">Issued credit<select className="block border rounded p-2 bg-background" value={credit} onChange={e => setCredit(e.target.value)}><option value="">Select matching issued credit</option>{credits.map(c => <option key={c.id} value={c.id}>GH₵ {c.amount.toFixed(2)} · {c.issuedAt}</option>)}</select></label>
+    <p>The customer presents their fuel token. Admin or the assigned branch secretary must review it on the Fuel Request Tokens page and issue fuel there.</p>
     <label className="block">Processing note<input className="block w-full border p-2 bg-background" value={note} maxLength={500} onChange={e => setNote(e.target.value)} /></label>
-    <div className="flex gap-2"><button className={button} disabled={busy || !note.trim() || !credit} onClick={() => void save("fulfilled")}>Mark fulfilled</button><button className={button} disabled={busy || !note.trim()} onClick={() => void save("rejected")}>Reject request</button></div>
+    <div className="flex gap-2"><button className={button} disabled={busy || !note.trim()} onClick={() => void save("rejected")}>Reject request</button></div>
   </>}<p role="status">{message}</p></div>;
 }

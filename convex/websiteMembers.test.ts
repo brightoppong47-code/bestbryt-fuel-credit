@@ -88,11 +88,11 @@ it("notifies owner and assigned risk only; rejects unverified requests then allo
   expect(await t.run(ctx => ctx.db.query("payments").collect())).toHaveLength(0);
   expect(await t.run(ctx => ctx.db.query("smart_trading_requests").collect())).toHaveLength(0);
   await expect(otherRisk.mutation(api.websiteMembers.completeFuelRequest, { requestId: result.reference, status: "rejected", note: "Wrong branch" })).rejects.toThrow();
-  const credit = await t.run(async ctx => ctx.db.insert("transactions", { driverId: ids.driver, issuedBranchId: ids.branch, fuelAmountGhs: 200, interestGhs: 20, totalOwedGhs: 220, issuedAt: new Date().toISOString(), dueAt: new Date().toISOString(), status: "pending", penaltyGhs: 0, issuedBy: member.reviewedBy ?? (await ctx.db.query("users").first())!._id }));
-  await risk.mutation(api.websiteMembers.completeFuelRequest, { requestId: result.reference, status: "fulfilled", transactionId: credit, note: "Issued at branch" });
+  await expect(risk.mutation(api.websiteMembers.completeFuelRequest, { requestId: result.reference, status: "fulfilled", note: "Cannot bypass token" })).rejects.toThrow("fuel request token");
+  const credit = await owner.mutation(api.transactions.issueCredit, { driverId: ids.driver, fuelAmountGhs: 200, interestCollectedUpfront: true, expectedInterestRatePercent: 5, websiteFuelToken: result.token });
   await expect(owner.mutation(api.websiteMembers.completeFuelRequest, { requestId: result.reference, status: "rejected", note: "Stale" })).rejects.toThrow("already");
   const second = await t.mutation(api.websiteMembers.requestFuel, { ...request, requestId: crypto.randomUUID() });
-  await expect(owner.mutation(api.websiteMembers.completeFuelRequest, { requestId: second.reference, status: "fulfilled", transactionId: credit, note: "Reused credit" })).rejects.toThrow("already linked");
+  await expect(owner.mutation(api.websiteMembers.completeFuelRequest, { requestId: second.reference, status: "fulfilled", transactionId: credit, note: "Reused credit" })).rejects.toThrow("fuel request token");
   expect((await t.query(api.websiteMembers.myProfile, token)).latestRequest).toMatchObject({ status: "pending", reference: second.reference });
   await owner.mutation(api.websiteMembers.completeFuelRequest, { requestId: second.reference, status: "rejected", note: "Customer cancelled" });
   expect((await t.query(api.websiteMembers.myProfile, token)).latestRequest).toMatchObject({ status: "rejected", note: "Customer cancelled" });

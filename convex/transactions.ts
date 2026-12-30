@@ -13,6 +13,7 @@ import { requireStaff, requireRiskManagerOrOwner } from "./helpers";
 import { paginationOptsValidator } from "convex/server";
 
 import { readInterestRatePercent } from "./appSettings";
+import { findFuelToken, checkTokenCustomer } from "./lib/websiteFuelTokens";
 const DUE_HOURS = 24;
 
 /** Add hours to an ISO string */
@@ -29,6 +30,7 @@ function overdueDays(dueAt: string, now: Date): number {
 
 export const issueCredit = mutation({
   args: {
+    websiteFuelToken: v.optional(v.string()),
     smartTradingRequestId: v.optional(v.id("smart_trading_requests")),
     driverId: v.id("drivers"),
     fuelAmountGhs: v.number(),
@@ -39,6 +41,22 @@ export const issueCredit = mutation({
   handler: async (ctx, args) => {
     const penaltyRate = (await readInterestRatePercent(ctx)) / 100;
     const user = await requireOperationalStaff(ctx);
+
+    const onlineRequest = args.websiteFuelToken !== undefined ? await findFuelToken(ctx, args.websiteFuelToken, user) : null;
+    if (args.websiteFuelToken !== undefined && !onlineRequest) throw new ConvexError("Fuel token not found or unavailable in your assigned branch.");
+    if (onlineRequest) {
+      if (onlineRequest.driverId !== args.driverId || onlineRequest.amountGhs !== args.fuelAmountGhs) throw new ConvexError("The customer and fuel amount must match the online token.");
+      if (onlineRequest.status === "fulfilled" && onlineRequest.transactionId) {
+        const issued = await ctx.db.get("transactions", onlineRequest.transactionId);
+        if (!issued || issued.driverId !== args.driverId || issued.fuelAmountGhs !== args.fuelAmountGhs || args.interestCollectedUpfront !== true) throw new ConvexError("This token has already been used. Open its existing fuel credit.");
+        return issued._id;
+      }
+      if (onlineRequest.status !== "pending") throw new ConvexError("This token has already been processed and cannot issue fuel.");
+      if (!(await checkTokenCustomer(ctx, onlineRequest)).eligible) throw new ConvexError("This customer's verification, active status or branch needs review before fuel can be issued.");
+      if (args.interestCollectedUpfront !== true) throw new ConvexError("Confirm that the interest was collected before issuing this online request.");
+    }
+    const pendingOnlineRequest = await ctx.db.query("website_fuel_requests").withIndex("by_driver_status", q => q.eq("driverId", args.driverId).eq("status", "pending")).first();
+    if (pendingOnlineRequest && pendingOnlineRequest._id !== onlineRequest?._id) throw new ConvexError("Enter the customer's online fuel request token before issuing this credit.");
 
     if (args.fuelAmountGhs <= 0) {
       throw new ConvexError({ message: "Amount must be greater than 0", code: "BAD_REQUEST" });
@@ -138,6 +156,10 @@ export const issueCredit = mutation({
     await ctx.db.patch(requestId, {transactionId, nextActivityAt: Date.now()});
     if (latest?._id === requestId && latest.deliveryStatus === "delivered") {
       await ctx.scheduler.runAfter(0, internal.smartTrading.deliverActivities, {});
+    }
+    if (onlineRequest) {
+      await ctx.db.patch("website_fuel_requests", onlineRequest._id, { status: "fulfilled", transactionId, reviewedBy: user._id, reviewedAt: Date.now(), reviewNote: "Fuel issued after token confirmation" });
+      await recordTeamActivity(ctx, { actorId: user._id, branchId: onlineRequest.branchId, driverId: driver._id, transactionId, amountGhs: args.fuelAmountGhs, kind: "online_fuel_request_issued", description: "Online fuel token confirmed and fuel issued", sourceKey: `website-fuel:${onlineRequest._id}` });
     }
     return transactionId;
   },
@@ -817,3 +839,4 @@ export const getRoleDashboard = query({
     return empty;
   },
 });
+
