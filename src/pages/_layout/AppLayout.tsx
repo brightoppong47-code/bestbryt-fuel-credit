@@ -48,6 +48,7 @@ type NavItem = {
 };
 
 const ALL_NAV_ITEMS: NavItem[] = [
+  { to: "/fuel-request-tokens", label: "Fuel Request Tokens", icon: ClipboardCheck, roles: ["owner", "branch_secretary"] },
   { to: "/online-customers", label: "Online Customers", icon: ClipboardCheck, roles: ["owner", "risk_manager"] },
   { to: "/website-applications", label: "Website Applications", icon: ClipboardList, roles: ["owner"] },
   {

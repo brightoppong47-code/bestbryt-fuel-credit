@@ -24,6 +24,8 @@ import PwaInstallBanner from "./components/PwaInstallBanner.tsx";
 import WebsiteApplicationsPage from "./pages/website-applications/page.tsx";
 import OnlineCustomersPage from "./pages/online-customers/page.tsx";
 
+import FuelRequestTokensPage from "./pages/fuel-request-tokens/page.tsx";
+
 export default function App() {
   useServiceWorker();
   useAppAppearance(); // Apply stored theme/colour settings on mount
@@ -46,6 +48,7 @@ export default function App() {
             <Route path="/settings" element={<SettingsPage />} />
             <Route path="/team" element={<TeamPage />} />
             <Route path="/website-applications" element={<WebsiteApplicationsPage />} />
+            <Route path="/fuel-request-tokens" element={<FuelRequestTokensPage />} />
             <Route path="/online-customers" element={<OnlineCustomersPage />} />
             <Route path="/risk" element={<RiskManagerPage />} />
             <Route path="/messages" element={<MessagesPage />} />

@@ -79,6 +79,13 @@ export const restore = mutation({
         ids.set(row._id, { table, id: row._id });
       }
     }
+    const fuelTokens = new Set<string>();
+    for (const row of data.website_fuel_requests) {
+      if (row.token !== undefined) {
+        if (typeof row.token !== "string" || !/^BBV-(?:[A-F0-9]{4}-){3}[A-F0-9]{4}$/.test(row.token) || fuelTokens.has(row.token)) fail("Invalid or duplicate online fuel token in backup. No data has been changed.");
+        fuelTokens.add(row.token);
+      }
+    }
     if (count !== backup.manifest.records) fail("Backup record count does not match.");
     const existing = new Map<Table, Array<{ _id: Id<Table> }>>();
     const liveRows = new Map<string, Record<string, unknown>>();
@@ -91,6 +98,15 @@ export const restore = mutation({
       for (const row of rows) liveRows.set(row._id, row);
     }
     if (new TextEncoder().encode(JSON.stringify(Object.fromEntries(existing))).length > BACKUP_BYTE_LIMIT) fail(BACKUP_LIMIT_MESSAGE);
+    // A backup must not make a token that already issued fuel reusable.
+    for (const record of existing.get("website_fuel_requests") ?? []) {
+      const live = liveRows.get(record._id)!;
+      if (typeof live.token !== "string" || live.status !== "fulfilled") continue;
+      const restored = data.website_fuel_requests.find(row => row.token === live.token);
+      if (!restored || restored.status !== "fulfilled" || typeof restored.transactionId !== "string") {
+        fail("This backup would reopen or remove a used fuel token. Download a fresh Full Backup. No data has been changed.");
+      }
+    }
     const users = await ctx.db.query("users").take(501);
     if (users.length > 500) fail("Too many staff accounts for in-app restore. Contact support.");
     const userIds = new Set(users.map(user => user._id as string));
