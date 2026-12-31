@@ -5,6 +5,9 @@ import type { QueryCtx, MutationCtx } from "./_generated/server";
 import type { Id } from "./_generated/dataModel";
 import { internal } from "./_generated/api";
 import { requireRiskManagerOrOwner, requireStaff, canAccessBranch, assignedBranchIds } from "./helpers";
+import { adjustedBalance } from "./lib/adjustedBalance";
+import { saturdayMondayPenaltyStart } from "./lib/penaltyDays";
+import { readInterestRatePercent } from "./appSettings";
 import { ghanaSmsPhone } from "./lib/mnotifySms";
 import { submitMnotifyOtp, inspectMnotifyOtp } from "./lib/mnotifyOtp";
 
@@ -248,3 +251,66 @@ export const cleanupCredentials = internalMutation({ args: {}, handler: async ct
 } });
 
 export const providerReadiness = internalAction({ args: {}, handler: async () => ({ ...await inspectMnotifyOtp(), otpSecretValid: (process.env.WEBSITE_OTP_SECRET ?? "").length >= 32, membersEnabled: process.env.WEBSITE_MEMBERS_ENABLED === "true" }) });
+
+
+// Customer history never accepts a driver ID from a browser.
+async function historyCustomer(ctx: QueryCtx, sessionToken: string) {
+  enabled();
+  const member = await customer(ctx, sessionToken);
+  if (member.status !== "verified" || !member.driverId || !member.branchId) return { member, driver: null };
+  const driver = await ctx.db.get("drivers", member.driverId);
+  let matches = false;
+  try { matches = !!driver && driver.branchId === member.branchId && ghanaSmsPhone(driver.phone) === member.phone; } catch { /* fail closed for legacy invalid phone */ }
+  if (!matches || !driver) fail("Your customer account needs review. Please contact your branch.");
+  return { member, driver };
+}
+const historyMoney = (n: number) => Math.round(n * 100) / 100;
+export const accountOverview = query({ args: { sessionToken: v.string() }, handler: async (ctx, args) => {
+  const { member, driver } = await historyCustomer(ctx, args.sessionToken);
+  if (!driver) return { ready: false as const, status: member.status };
+  const now = new Date(), rate = (await readInterestRatePercent(ctx)) / 100;
+  const [credits, payments, branch] = await Promise.all([
+    ctx.db.query("transactions").withIndex("by_driver", q => q.eq("driverId", driver._id)).collect(),
+    ctx.db.query("payments").withIndex("by_driver", q => q.eq("driverId", driver._id)).collect(),
+    ctx.db.get("branches", driver.branchId),
+  ]);
+  let outstandingGhs = 0, overdueGhs = 0, overdueCount = 0, openCount = 0;
+  let nextDueAt: string | null = null;
+  for (const tx of credits) {
+    if (tx.status === "paid") continue;
+    const amount = adjustedBalance(tx, now, rate).remaining;
+    if (amount <= 0) continue;
+    outstandingGhs += amount; openCount++;
+    if (!nextDueAt || tx.dueAt < nextDueAt) nextDueAt = tx.dueAt;
+    if (Date.parse(tx.dueAt) < now.getTime()) { overdueGhs += amount; overdueCount++; }
+  }
+  return { ready: true as const, status: member.status, generatedAt: now.toISOString(),
+    customer: { name: driver.fullName, accountNumber: driver.accountNumber, vehiclePlate: driver.vehiclePlate, branch: branch?.name ?? "Your branch", active: driver.isActive },
+    outstandingGhs: historyMoney(outstandingGhs), overdueGhs: historyMoney(overdueGhs), overdueCount, openCount, nextDueAt,
+    creditCount: credits.length, paidCount: credits.filter(t => t.status === "paid").length,
+    repaymentsGhs: historyMoney(payments.reduce((sum, payment) => sum + payment.amountGhs, 0)),
+  };
+} });
+export const accountHistory = query({ args: { sessionToken: v.string(), section: v.union(v.literal("credits"), v.literal("payments"), v.literal("requests")), paginationOpts: paginationOptsValidator }, handler: async (ctx, args) => {
+  const { member, driver } = await historyCustomer(ctx, args.sessionToken);
+  if (!driver) fail("Your account must be verified before viewing financial history.");
+  if (args.paginationOpts.numItems < 1 || args.paginationOpts.numItems > 50) fail("Choose up to 50 history entries at a time.");
+  const now = new Date(), rate = (await readInterestRatePercent(ctx)) / 100;
+  if (args.section === "credits") {
+    const result = await ctx.db.query("transactions").withIndex("by_driver", q => q.eq("driverId", driver._id)).order("desc").paginate(args.paginationOpts);
+    return { ...result, page: result.page.map(tx => {
+      const b = adjustedBalance(tx, now, rate), remainingGhs = tx.status === "paid" ? 0 : b.remaining;
+      return { kind: "credit" as const, reference: tx._id, issuedAt: tx.issuedAt, dueAt: tx.dueAt, paidAt: tx.paidAt,
+        principalGhs: b.principal, interestGhs: b.interest, interestCollectedUpfront: tx.interestCollectedUpfront ?? false,
+        penaltyGhs: b.penalty, paidGhs: b.paid, remainingGhs,
+        status: tx.status === "paid" || remainingGhs === 0 ? "paid" : Date.parse(tx.dueAt) < now.getTime() ? "overdue" : "pending",
+        penaltyPausedUntil: tx.penaltyPausedUntil, mondayGraceUntil: saturdayMondayPenaltyStart(tx.dueAt, tx.issuedAt) };
+    }) };
+  }
+  if (args.section === "payments") {
+    const result = await ctx.db.query("payments").withIndex("by_driver", q => q.eq("driverId", driver._id)).order("desc").paginate(args.paginationOpts);
+    return { ...result, page: result.page.map(p => ({ kind: "payment" as const, reference: p.receiptNumber ?? p._id, creditReference: p.transactionId, amountGhs: p.amountGhs, recordedAt: p.recordedAt, method: p.paymentMethod ?? "recorded", reconciliationStatus: p.reconciliationStatus })) };
+  }
+  const result = await ctx.db.query("website_fuel_requests").withIndex("by_member", q => q.eq("memberId", member._id)).order("desc").paginate(args.paginationOpts);
+  return { ...result, page: result.page.map(r => ({ kind: "request" as const, reference: r._id, amountGhs: r.amountGhs, status: r.status, createdAt: r.createdAt, token: r.status === "pending" ? r.token : undefined, creditReference: r.transactionId, note: r.reviewNote })) };
+} });
