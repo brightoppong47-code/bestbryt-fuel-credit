@@ -4,6 +4,11 @@ import { v } from "convex/values";
 
 export default defineSchema({
   ...authTables,
+  // Disposable sandbox evidence only; excluded from business backups and totals.
+  paystack_tests: defineTable({ ownerId: v.id("users"), requestId: v.string(), reference: v.string(), email: v.string(), amountPesewas: v.number(),
+    status: v.union(v.literal("pending"), v.literal("success"), v.literal("failed")), createdAt: v.number(), checkoutUrl: v.optional(v.string()),
+    providerId: v.optional(v.string()), verifiedAt: v.optional(v.number()), nextVerifyAt: v.optional(v.number()), verifyAttempts: v.number(), verificationQueued: v.optional(v.boolean()),
+  }).index("by_owner_request", ["ownerId", "requestId"]).index("by_reference", ["reference"]).index("by_owner_time", ["ownerId", "createdAt"]).index("by_provider_id", ["providerId"]),
   website_members: defineTable({
     phone: v.string(), status: v.union(v.literal("new"), v.literal("pending"), v.literal("verified"), v.literal("rejected")),
     fullName: v.optional(v.string()), vehicleType: v.optional(v.string()), vehicleNumber: v.optional(v.string()),

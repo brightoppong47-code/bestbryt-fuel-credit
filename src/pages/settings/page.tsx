@@ -17,6 +17,7 @@ import { DangerZone } from "./_components/DangerZone.tsx";
 import { SmartTradingSettings } from "./_components/SmartTradingSettings.tsx";
 import { BranchManagement } from "./_components/BranchManagement.tsx";
 import { cn } from "@/lib/utils.ts";
+import { PaystackTests } from "./_components/PaystackTests";
 export { AssignRoleDialog, CreateUserDialog } from "./_components/TeamDialogs.tsx";
 const TeamPage = lazy(() => import("../team/page.tsx"));
 
@@ -138,13 +139,14 @@ function InterestRateSettings() {
 
 // ─── Main Settings Page ───────────────────────────────────────────────────────
 
-type SettingsTab = "branches" | "trading" | "team" | "business" | "appearance" | "backup" | "danger" | "corrections";
+type SettingsTab = "branches" | "trading" | "team" | "business" | "appearance" | "backup" | "danger" | "corrections" | "payments";
 
 const TAB_CONFIG: { id: SettingsTab; label: string; icon: React.ComponentType<{ className?: string }>; ownerOnly?: boolean }[] = [
   { id: "team", label: "Users", icon: Users, ownerOnly: true },
   { id: "branches", label: "Branches", icon: Building2, ownerOnly: true },
   { id: "trading", label: "Smart Trading", icon: ShieldCheck, ownerOnly: true },
   { id: "business", label: "Business", icon: Building2, ownerOnly: true },
+  { id: "payments", label: "Paystack testing", icon: ShieldCheck, ownerOnly: true },
   { id: "appearance", label: "Appearance", icon: Palette },
   { id: "backup", label: "Backup", icon: Database },
   { id: "danger", label: "Danger Zone", icon: AlertTriangle, ownerOnly: true },
@@ -201,6 +203,7 @@ export default function SettingsPage() {
 
       {/* ── Appearance tab ──────────────────────────────────────────────── */}
       {activeTab === "business" && isOwner && <InterestRateSettings />}
+      {activeTab === "payments" && isOwner && <CorrectionsBoundary key="payments" title="Paystack testing could not load"><PaystackTests /></CorrectionsBoundary>}
       {activeTab === "appearance" && <AppearanceSettings />}
 
       {/* ── Backup tab ──────────────────────────────────────────────────── */}
