@@ -1,3 +1,4 @@
+import { BusinessLogo } from "@/components/BusinessLogo";
 
 import { NavLink, Outlet, Navigate, useLocation } from "react-router-dom";
 import {
@@ -219,9 +220,8 @@ function SidebarContent({
     currentUser?.role as Role | undefined
   );
 
-  const { settings } = useAppAppearance();
+  useAppAppearance();
 
-  const iconLabel = settings.appIcon;
 
   const appSettings = useQuery(
     api.appSettings.getAppSettings
@@ -236,17 +236,9 @@ function SidebarContent({
       <div className="px-6 py-5 border-b border-sidebar-border">
         <div className="flex items-center gap-3">
 
-          <div className="w-9 h-9 rounded-lg bg-accent flex items-center justify-center font-bold text-accent-foreground text-sm shrink-0 overflow-hidden">
+          <div className="w-9 h-9 rounded-lg bg-white flex items-center justify-center font-bold text-accent-foreground text-sm shrink-0 overflow-hidden">
 
-            {logoUrl ? (
-              <img
-                src={logoUrl}
-                alt="Logo"
-                className="w-full h-full object-contain p-0.5"
-              />
-            ) : (
-              iconLabel
-            )}
+            <BusinessLogo src={logoUrl} className="p-0.5"/>
 
           </div>
 
@@ -360,7 +352,7 @@ function AppLayout() {
     return () => { window.clearInterval(timer); document.removeEventListener("visibilitychange", beat); };
   }, [currentUser?._id, heartbeat]);
 
-  const { settings } = useAppAppearance();
+  useAppAppearance();
 
   const appSettings = useQuery(
     api.appSettings.getAppSettings
@@ -439,17 +431,9 @@ function AppLayout() {
 
           <div className="flex items-center gap-2">
 
-            <div className="w-6 h-6 rounded bg-accent flex items-center justify-center text-accent-foreground font-bold text-xs overflow-hidden">
+            <div className="w-6 h-6 rounded bg-white flex items-center justify-center text-accent-foreground font-bold text-xs overflow-hidden">
 
-              {logoUrl ? (
-                <img
-                  src={logoUrl}
-                  alt="Logo"
-                  className="w-full h-full object-contain"
-                />
-              ) : (
-                settings.appIcon
-              )}
+              <BusinessLogo src={logoUrl}/>
 
             </div>
 
@@ -552,8 +536,8 @@ export default function AuthenticatedLayout() {
 
             <div className="flex flex-col items-center gap-2">
 
-              <div className="w-16 h-16 rounded-2xl bg-primary flex items-center justify-center text-primary-foreground font-bold text-2xl mb-2">
-                BB
+              <div className="w-24 h-24 rounded-2xl bg-white p-2 mb-2">
+                <BusinessLogo/>
               </div>
 
               <h1 className="text-2xl font-bold">

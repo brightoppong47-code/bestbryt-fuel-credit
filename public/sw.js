@@ -1,7 +1,7 @@
 
 // BESTBRYT Fuel service worker
 const CACHE_PREFIX = `bbv-${new URL(self.registration.scope).pathname}-`;
-const CACHE_NAME = `${CACHE_PREFIX}assets-v14`;
+const CACHE_NAME = `${CACHE_PREFIX}assets-v15-bbv-2027`;
 const OFFLINE_URL = new URL("offline.html", self.registration.scope).href;
 
 const PRECACHE_URLS = [
@@ -11,6 +11,7 @@ const PRECACHE_URLS = [
   "icon/icon-maskable-192.png",
   "icon/icon-maskable-512.png",
   "site.webmanifest",
+  "brand/bbv-logo-2027.png",
 ].map(url => new URL(url, self.registration.scope).href);
 
 // Install
@@ -66,6 +67,7 @@ function isStaticAsset(url) {
   return (
     /^assets\/[^/]+-[A-Za-z0-9_-]{8,}\.(js|css|png|jpg|jpeg|webp|svg|woff2?|ttf)$/.test(relativePath) ||
     /^icon\/[^/]+\.(png|svg)$/.test(relativePath) ||
+    relativePath === "brand/bbv-logo-2027.png" ||
     relativePath === "site.webmanifest" ||
     relativePath === "offline.html"
   );

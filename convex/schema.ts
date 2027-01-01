@@ -398,6 +398,7 @@ export default defineSchema({
     key: v.string(),              // always "global"
     interestRatePercent: v.optional(v.number()),
     logoStorageId: v.optional(v.id("_storage")),
+    logoBrandVersion: v.optional(v.string()),
   }).index("by_key", ["key"]),
 });
 
