@@ -36,6 +36,7 @@ import type * as lib_tradingQueue from "../lib/tradingQueue.js";
 import type * as messaging from "../messaging.js";
 import type * as messaging_internal from "../messaging_internal.js";
 import type * as passwordRecovery from "../passwordRecovery.js";
+import type * as paystackTests from "../paystackTests.js";
 import type * as passwordReset from "../passwordReset.js";
 import type * as penalties from "../penalties.js";
 import type * as reconciliationQueue from "../reconciliationQueue.js";
@@ -86,6 +87,7 @@ declare const fullApi: ApiFromModules<{
   messaging: typeof messaging;
   messaging_internal: typeof messaging_internal;
   passwordRecovery: typeof passwordRecovery;
+  paystackTests: typeof paystackTests;
   passwordReset: typeof passwordReset;
   penalties: typeof penalties;
   reconciliationQueue: typeof reconciliationQueue;
