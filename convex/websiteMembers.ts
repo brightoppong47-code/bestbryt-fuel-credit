@@ -199,7 +199,15 @@ export const inbox = query({ args: { paginationOpts: paginationOptsValidator, st
   let list = ctx.db.query("website_members").withIndex("by_status", q => q.eq("status", args.status));
   if (user.role === "risk_manager") list = list.filter(q => q.or(...assignedBranchIds(user).map(id => q.eq(q.field("branchId"), id))));
   const result = await list.order("desc").paginate({ ...args.paginationOpts, numItems: Math.min(50, args.paginationOpts.numItems) });
-  return { ...result, page: result.page.map(row => ({ _id: row._id, fullName: row.fullName, phone: row.phone, status: row.status, branchId: row.branchId, vehicleNumber: row.vehicleNumber })) };
+  return { ...result, page: await Promise.all(result.page.map(async row => {
+    const branch = row.branchId ? await ctx.db.get("branches", row.branchId) : null;
+    const driver = row.driverId ? await ctx.db.get("drivers", row.driverId) : null;
+    let linked = false;
+    try { linked = !!driver && driver.branchId === row.branchId && canAccessBranch(user, driver.branchId) && ghanaSmsPhone(driver.phone) === row.phone; } catch { /* legacy link requires review */ }
+    return { _id: row._id, fullName: row.fullName, phone: row.phone, status: row.status, branchId: row.branchId, vehicleNumber: row.vehicleNumber,
+      branchName: branch?.name, reviewedAt: row.reviewedAt,
+      driverId: linked ? driver!._id : undefined, accountNumber: linked ? driver!.accountNumber : undefined, customerActive: linked ? driver!.isActive : undefined };
+  })) };
 } });
 export const details = query({ args: { memberId: v.id("website_members") }, handler: async (ctx, args) => {
   const user = await requireRiskManagerOrOwner(ctx), member = await ctx.db.get("website_members", args.memberId);
@@ -207,8 +215,12 @@ export const details = query({ args: { memberId: v.id("website_members") }, hand
   const { profileHash: _hash, selfieStorageId, ...profile } = member; void _hash;
   const reviews = await ctx.db.query("website_member_reviews").withIndex("by_member", q => q.eq("memberId", member._id)).order("desc").take(50);
   const requests = await ctx.db.query("website_fuel_requests").withIndex("by_member", q => q.eq("memberId", member._id)).order("desc").take(20);
-  const credits = member.driverId ? await ctx.db.query("transactions").withIndex("by_driver", q => q.eq("driverId", member.driverId!)).order("desc").take(50) : [];
-  return { ...profile, selfieUrl: selfieStorageId ? await ctx.storage.getUrl(selfieStorageId) : null, reviews, requests, credits: credits.map(tx => ({ id: tx._id, amount: tx.fuelAmountGhs, issuedAt: tx.issuedAt })) };
+  const branch = member.branchId ? await ctx.db.get("branches", member.branchId) : null;
+  const driver = member.driverId ? await ctx.db.get("drivers", member.driverId) : null;
+  let linked = false;
+  try { linked = !!driver && driver.branchId === member.branchId && canAccessBranch(user, driver.branchId) && ghanaSmsPhone(driver.phone) === member.phone; } catch { /* fail closed for a changed or invalid link */ }
+  const credits = linked ? await ctx.db.query("transactions").withIndex("by_driver", q => q.eq("driverId", driver!._id)).order("desc").take(50) : [];
+  return { ...profile, branchName: branch?.name, linkedCustomer: linked ? { id: driver!._id, fullName: driver!.fullName, accountNumber: driver!.accountNumber, active: driver!.isActive } : null, selfieUrl: selfieStorageId ? await ctx.storage.getUrl(selfieStorageId) : null, reviews, requests, credits: credits.map(tx => ({ id: tx._id, amount: tx.fuelAmountGhs, issuedAt: tx.issuedAt })) };
 } });
 export const review = mutation({ args: { memberId: v.id("website_members"), status: v.union(v.literal("verified"), v.literal("rejected")), driverId: v.optional(v.id("drivers")), note: v.string() }, handler: async (ctx, args) => {
   const user = await requireRiskManagerOrOwner(ctx), member = await ctx.db.get("website_members", args.memberId);

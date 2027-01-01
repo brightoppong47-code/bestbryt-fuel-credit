@@ -50,6 +50,8 @@ export default function DriversPage() {
         {settings && !settings.branchFilteringEnabled && <p className="text-xs text-muted-foreground">Branch filtering will be available after the backend update is deployed.</p>}
       </div>}
 
+      {(user?.role === "owner" || user?.role === "risk_manager") && <Button asChild variant="outline"><Link to="/online-customers">Verified online customers</Link></Button>}
+
       {/* Search */}
       <div className="relative">
         <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
