@@ -123,3 +123,28 @@ it("removes expired credentials without deleting customer records", async () => 
   expect(await t.run(ctx => ctx.db.query("website_sessions").collect())).toHaveLength(0);
   expect(await t.run(ctx => ctx.db.query("website_members").collect())).toHaveLength(1);
 });
+
+it("admin approval automatically moves a registration from pending to verified online customers", async () => {
+  const {t,ids,owner,otherRisk,staff}=await setup(), session=await signIn(t);
+  await t.action(api.websiteMembers.register,{sessionToken:session.sessionToken,fullName:"Kojo Online",vehicleType:"Taxi",vehicleNumber:"GW123",location:"Swedru",gpsAddress:"GA-123-4567",branchId:ids.branch,selfieDataUrl:photo,consent:true});
+  const member=(await t.run(ctx=>ctx.db.query("website_members").collect()))[0];
+  const page={paginationOpts:{numItems:20,cursor:null}};
+  expect((await owner.query(api.websiteMembers.inbox,{...page,status:"verified"})).page).toHaveLength(0);
+  expect((await owner.query(api.websiteMembers.inbox,{...page,status:"pending"})).page).toHaveLength(1);
+  await owner.mutation(api.websiteMembers.review,{memberId:member._id,status:"verified",driverId:ids.driver,note:"Identity verified by admin"});
+  expect((await owner.query(api.websiteMembers.inbox,{...page,status:"pending"})).page).toHaveLength(0);
+  const verified=await owner.query(api.websiteMembers.inbox,{...page,status:"verified"});
+  expect(verified.page).toHaveLength(1);expect(verified.page[0]).toMatchObject({_id:member._id,status:"verified",branchName:"Swedru",driverId:ids.driver,accountNumber:"BBV-SW-000001"});
+  expect(verified.page[0].reviewedAt).toBeTypeOf("number");
+  expect((await t.query(api.websiteMembers.myProfile,{sessionToken:session.sessionToken})).status).toBe("verified");
+  expect((await owner.query(api.websiteMembers.details,{memberId:member._id})).linkedCustomer?.accountNumber).toBe("BBV-SW-000001");
+  expect((await otherRisk.query(api.websiteMembers.inbox,{...page,status:"verified"})).page).toHaveLength(0);
+  await expect(staff.query(api.websiteMembers.inbox,{...page,status:"verified"})).rejects.toThrow();
+  await expect(owner.mutation(api.websiteMembers.review,{memberId:member._id,status:"verified",driverId:ids.driver,note:"Duplicate approval"})).rejects.toThrow("already");
+  expect(await t.run(ctx=>ctx.db.query("drivers").collect())).toHaveLength(1);
+  expect(await t.run(ctx=>ctx.db.query("transactions").collect())).toHaveLength(0);
+  expect(await t.run(ctx=>ctx.db.query("website_member_reviews").collect())).toHaveLength(1);
+  await t.run(ctx=>ctx.db.patch("drivers",ids.driver,{branchId:ids.other}));
+  expect((await owner.query(api.websiteMembers.inbox,{...page,status:"verified"})).page[0].driverId).toBeUndefined();
+  expect(await owner.query(api.websiteMembers.details,{memberId:member._id})).toMatchObject({linkedCustomer:null,credits:[]});
+});
