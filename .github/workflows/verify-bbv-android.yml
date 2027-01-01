@@ -1,0 +1,34 @@
+name: Verify BBV Android APK
+on:
+  push:
+    branches: [feature/bbv-logo-2027]
+    paths: [".github/workflows/verify-bbv-android.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    if: github.ref == 'refs/heads/feature/bbv-logo-2027'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Download signed APK from repository blob
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api repos/brightoppong47-code/bestbryt-fuel-credit/git/blobs/82db33570d7cb6c3ddd5bc1db40b2be036f58161 --jq .content | base64 --decode > "$RUNNER_TEMP/BESTBRYT-Fuel-BBV-Logo.apk"
+          echo "abd78ad43a9581eb643eab15200034a99e265d1f3dd5f5f3658085b56d88cb41  $RUNNER_TEMP/BESTBRYT-Fuel-BBV-Logo.apk" | sha256sum --check
+      - name: Verify signature, alignment and app identity with Android SDK tools
+        run: |
+          sdk="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          build_tools="$(ls -d "$sdk"/build-tools/* | sort -V | tail -1)"
+          "$build_tools/apksigner" verify --verbose --print-certs "$RUNNER_TEMP/BESTBRYT-Fuel-BBV-Logo.apk" | tee "$RUNNER_TEMP/apk-verification.txt"
+          grep -F "a69aacae43a9ea5e86532a3845aab33365066b60506b3e82ff4f41f22086c288" "$RUNNER_TEMP/apk-verification.txt"
+          "$build_tools/zipalign" -c -v 4 "$RUNNER_TEMP/BESTBRYT-Fuel-BBV-Logo.apk"
+          "$build_tools/aapt" dump badging "$RUNNER_TEMP/BESTBRYT-Fuel-BBV-Logo.apk" | tee "$RUNNER_TEMP/apk-badging.txt"
+          grep -F "name='com.bestbryt.fuel' versionCode='2' versionName='1.1'" "$RUNNER_TEMP/apk-badging.txt"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BESTBRYT-Fuel-BBV-Logo-APK
+          path: ${{ runner.temp }}/BESTBRYT-Fuel-BBV-Logo.apk
+          retention-days: 7
