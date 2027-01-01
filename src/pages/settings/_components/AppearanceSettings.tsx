@@ -2,8 +2,8 @@ import { useRef } from "react";
 import { useMutation, useQuery } from "convex/react";
 import { api } from "@/convex/_generated/api.js";
 import type { Id } from "@/convex/_generated/dataModel.d.ts";
-import { useAppAppearance, COLOR_THEMES, APP_ICONS } from "@/hooks/use-app-appearance.ts";
-import type { ThemeMode, ColorTheme, AppIcon } from "@/hooks/use-app-appearance.ts";
+import { useAppAppearance, COLOR_THEMES } from "@/hooks/use-app-appearance.ts";
+import type { ThemeMode, ColorTheme } from "@/hooks/use-app-appearance.ts";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card.tsx";
 import { Skeleton } from "@/components/ui/skeleton.tsx";
 import { Sun, Moon, Monitor, Palette, LayoutGrid, ImagePlus, Trash2, Upload, Loader2 } from "lucide-react";
@@ -75,7 +75,7 @@ export function AppearanceSettings() {
     try {
       await removeLogo();
       update({ logoDataUrl: undefined });
-      toast.success("Logo removed.");
+      toast.success("Default BBV logo restored.");
     } catch {
       toast.error("Failed to remove logo.");
     }
@@ -104,7 +104,7 @@ export function AppearanceSettings() {
           ) : logoUrl ? (
             /* ── Preview ─────────────────────────────────────────────────── */
             <div className="flex items-center gap-4">
-              <div className="w-20 h-20 rounded-xl border bg-muted flex items-center justify-center overflow-hidden shrink-0">
+              <div className="w-20 h-20 rounded-xl border bg-white flex items-center justify-center overflow-hidden shrink-0">
                 <img
                   src={logoUrl}
                   alt="Business logo"
@@ -120,14 +120,14 @@ export function AppearanceSettings() {
                   {uploading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Upload className="w-3.5 h-3.5" />}
                   {uploading ? "Uploading…" : "Replace logo"}
                 </button>
-                <button
+                {appSettingsResult.hasCustomLogo && <button
                   onClick={handleRemoveLogo}
                   disabled={uploading}
                   className="flex items-center gap-2 text-sm text-destructive hover:underline disabled:opacity-50"
                 >
                   <Trash2 className="w-3.5 h-3.5" />
-                  Remove logo
-                </button>
+                  Use default BBV logo
+                </button>}
               </div>
             </div>
           ) : (
@@ -231,46 +231,7 @@ export function AppearanceSettings() {
         </CardContent>
       </Card>
 
-      {/* ── App Icon (used as fallback when no logo) ──────────────────────── */}
-      <Card>
-        <CardHeader className="pb-3">
-          <CardTitle className="text-base flex items-center gap-2">
-            <LayoutGrid className="w-4 h-4 text-primary" />
-            App Icon (Fallback)
-          </CardTitle>
-        </CardHeader>
-        <CardContent>
-          <p className="text-xs text-muted-foreground mb-3 leading-relaxed">
-            Used when no logo is uploaded. Changes the initials shown in the sidebar.
-          </p>
-          <div className="flex flex-wrap gap-2">
-            {(Object.entries(APP_ICONS) as [AppIcon, typeof APP_ICONS[AppIcon]][]).map(([id, icon]) => (
-              <button
-                key={id}
-                onClick={() => update({ appIcon: id })}
-                className={cn(
-                  "flex flex-col items-center gap-1.5 rounded-xl border p-3 min-w-[72px] transition-colors",
-                  settings.appIcon === id
-                    ? "border-primary bg-primary/10"
-                    : "border-border hover:bg-muted"
-                )}
-              >
-                <div
-                  className={cn(
-                    "w-11 h-11 rounded-xl flex items-center justify-center font-bold text-lg",
-                    settings.appIcon === id
-                      ? "bg-primary text-primary-foreground"
-                      : "bg-muted text-foreground"
-                  )}
-                >
-                  {icon.display}
-                </div>
-                <span className="text-xs text-muted-foreground">{icon.description}</span>
-              </button>
-            ))}
-          </div>
-        </CardContent>
-      </Card>
+      <Card><CardHeader><CardTitle className="text-base flex items-center gap-2"><LayoutGrid className="w-4 h-4 text-primary"/>BBV App Icon</CardTitle></CardHeader><CardContent className="flex items-center gap-4"><img src={import.meta.env.BASE_URL+"icon/icon-192.png?v=bbv-2027"} alt="BBV app icon" className="h-20 w-20 rounded-xl border bg-white"/><p className="text-sm text-muted-foreground">The installed app uses your BBV logo. Your phone may require a web-app reinstall or the updated Android APK to refresh its home-screen icon.</p></CardContent></Card>
     </div>
   );
 }

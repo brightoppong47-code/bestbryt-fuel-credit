@@ -8,6 +8,8 @@ import { v } from "convex/values";
 import { requireOwner, requireStaff } from "./helpers";
 
 const SETTINGS_KEY = "global";
+const LOGO_VERSION = "bbv-2027";
+const DEFAULT_LOGO = "https://fuel.bestbrytventures.com/brand/bbv-logo-2027.png";
 
 /** Get the app logo URL — readable by any authenticated user */
 export const getAppSettings = query({
@@ -18,11 +20,12 @@ export const getAppSettings = query({
       .query("app_settings")
       .withIndex("by_key", (q) => q.eq("key", SETTINGS_KEY))
       .unique();
-    if (!doc) return { logoUrl: null, interestRatePercent: 5, branchFilteringEnabled: true, riskManagementEnabled: true, accountCreationEnabled: !!process.env.JWT_PRIVATE_KEY && !!process.env.JWKS };
-    const logoUrl = doc.logoStorageId
+    if (!doc) return { logoUrl: DEFAULT_LOGO, hasCustomLogo: false, interestRatePercent: 5, branchFilteringEnabled: true, riskManagementEnabled: true, accountCreationEnabled: !!process.env.JWT_PRIVATE_KEY && !!process.env.JWKS };
+    const hasCustomLogo = !!doc.logoStorageId && doc.logoBrandVersion === LOGO_VERSION;
+    const logoUrl = hasCustomLogo && doc.logoStorageId
       ? await ctx.storage.getUrl(doc.logoStorageId)
-      : null;
-    return { logoUrl, interestRatePercent: doc.interestRatePercent ?? 5, branchFilteringEnabled: true, riskManagementEnabled: true, accountCreationEnabled: !!process.env.JWT_PRIVATE_KEY && !!process.env.JWKS };
+      : DEFAULT_LOGO;
+    return { logoUrl: logoUrl ?? DEFAULT_LOGO, hasCustomLogo, interestRatePercent: doc.interestRatePercent ?? 5, branchFilteringEnabled: true, riskManagementEnabled: true, accountCreationEnabled: !!process.env.JWT_PRIVATE_KEY && !!process.env.JWKS };
   },
 });
 
@@ -45,9 +48,9 @@ export const saveLogoStorageId = mutation({
       .withIndex("by_key", (q) => q.eq("key", SETTINGS_KEY))
       .unique();
     if (existing) {
-      await ctx.db.patch("app_settings", existing._id, { logoStorageId: args.storageId });
+      await ctx.db.patch("app_settings", existing._id, { logoStorageId: args.storageId, logoBrandVersion: LOGO_VERSION });
     } else {
-      await ctx.db.insert("app_settings", { key: SETTINGS_KEY, logoStorageId: args.storageId });
+      await ctx.db.insert("app_settings", { key: SETTINGS_KEY, logoStorageId: args.storageId, logoBrandVersion: LOGO_VERSION });
     }
   },
 });
